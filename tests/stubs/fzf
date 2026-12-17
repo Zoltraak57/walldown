@@ -1,5 +1,17 @@
 #!/bin/sh
-STUB_DIR=${STUB_DIR:?STUB_DIR not set}
-printf '%s\n' "$*" >> "$STUB_DIR/fzf.log"
-cat > "$STUB_DIR/fzf.stdin"
+# Stub fzf for walldown tests: logs calls, prints selected ids from fzf.stdin.
+dir=${STUB_DIR:?STUB_DIR not set}
+printf '%s\n' "$*" >> "$dir/fzf.log"
+for a in "$@"; do
+	if [ "$a" = "--print-query" ]; then
+		printf '%s\n' "${STUB_FZF_QUERY:-}"
+		exit 0
+	fi
+done
+cat > "$dir/fzf.stdin"
+[ -z "${STUB_FZF_SELECT:-}" ] && exit 0
+printf '%s\n' "$STUB_FZF_SELECT" | tr ',' '\n' | while IFS= read -r id; do
+	[ -n "$id" ] || continue
+	awk -F '\t' -v id="$id" '$1 == id { print; exit }' "$dir/fzf.stdin"
+done
 exit 0

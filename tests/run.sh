@@ -149,9 +149,190 @@ test_missing_dep() {
 }
 
 # ---------------------------------------------------------------------------
+# Task 2: search, pagination, precedence, fzf rows
+# ---------------------------------------------------------------------------
+
+use_fixture_page() {
+	cp "$ROOT/tests/fixtures/$2" "$STUB_DIR/page.$1.json"
+}
+
+use_default_pages() {
+	use_fixture_page 1 page1.json
+	use_fixture_page 2 page2.json
+}
+
+count_search_calls() {
+	if [ -f "$STUB_DIR/curl.log" ]; then
+		grep -c -- ' -w ' "$STUB_DIR/curl.log" || true
+	else
+		printf '0\n'
+	fi
+}
+
+curl_cfg() {
+	[ -f "$STUB_DIR/curl.cfg" ] || fail "curl.cfg missing"
+	cat "$STUB_DIR/curl.cfg"
+}
+
+test_query_encoding() {
+	run_bin "nature wallpaper"
+	assert_status 0
+	assert_contains "$(curl_cfg)" 'data-urlencode = "q=nature wallpaper"'
+}
+
+test_query_special_chars() {
+	run_bin -- 'a"b\c&d'
+	assert_status 0
+	assert_contains "$(curl_cfg)" 'data-urlencode = "q=a\"b\\c&d"'
+}
+
+test_dash_query_after_dd() {
+	run_bin -- -cats
+	assert_status 0
+	assert_contains "$(curl_cfg)" 'data-urlencode = "q=-cats"'
+}
+
+test_precedence() {
+	printf 'WALLDOWN_SORTING=views\n' > "$XDG_CONFIG_HOME/walldownrc"
+	run_bin cats
+	assert_status 0
+	assert_contains "$(curl_cfg)" 'sorting=views'
+
+	rm -f "$STUB_DIR/curl.cfg" "$STUB_DIR/curl.log" "$STUB_DIR/curl.stdin"
+	WALLDOWN_SORTING=favorites
+	export WALLDOWN_SORTING
+	run_bin cats
+	assert_status 0
+	assert_contains "$(curl_cfg)" 'sorting=favorites'
+	assert_not_contains "$(curl_cfg)" 'sorting=views'
+
+	rm -f "$STUB_DIR/curl.cfg" "$STUB_DIR/curl.log" "$STUB_DIR/curl.stdin"
+	run_bin -s toplist cats
+	assert_status 0
+	assert_contains "$(curl_cfg)" 'sorting=toplist'
+}
+
+test_apikey_stdin_safe() {
+	printf "WALLDOWN_API_KEY='se\"cr\\\\et'\n" > "$XDG_CONFIG_HOME/walldownrc"
+	run_bin cats
+	assert_status 0
+	assert_contains "$(curl_cfg)" 'data-urlencode = "apikey=se\"cr\\et"'
+	argv=$(cat "$STUB_DIR/curl.log")
+	assert_not_contains "$argv" 'apikey'
+	assert_not_contains "$argv" 'se"cr'
+	assert_not_contains "$OUT$ERR" 'se"cr'
+	assert_not_contains "$OUT$ERR" 'apikey'
+}
+
+test_filters_sent() {
+	use_fixture_page 1 page1.json
+	run_bin -n 1 --atleast 2560x1440 --resolutions 1920x1080,2560x1440 \
+		--ratios 16x9,16x10 --colors 660000,ff00aa --categories 101 \
+		--purity 110 --order asc -s views cats
+	assert_status 0
+	cfg=$(curl_cfg)
+	for pat in 'categories=101' 'purity=110' 'sorting=views' 'order=asc' \
+		'atleast=2560x1440' 'resolutions=1920x1080,2560x1440' \
+		'ratios=16x9,16x10' 'colors=660000,ff00aa'; do
+		assert_contains "$cfg" "$pat"
+	done
+
+	rm -f "$STUB_DIR/curl.cfg" "$STUB_DIR/curl.log" "$STUB_DIR/curl.stdin"
+	use_fixture_page 1 page1.json
+	run_bin -n 1 cats
+	assert_status 0
+	cfg=$(curl_cfg)
+	assert_not_contains "$cfg" 'resolutions='
+	assert_not_contains "$cfg" 'ratios='
+	assert_not_contains "$cfg" 'colors='
+	assert_not_contains "$cfg" 'apikey='
+}
+
+test_pagination_default() {
+	use_default_pages
+	run_bin -n 2 cats
+	assert_status 0
+	assert_eq "$(count_search_calls)" 2
+	cfg=$(curl_cfg)
+	assert_contains "$cfg" 'data-urlencode = "page=1"'
+	assert_contains "$cfg" 'data-urlencode = "page=2"'
+}
+
+test_pagination_stop() {
+	sed 's/"last_page": 2/"last_page": 1/' "$ROOT/tests/fixtures/page1.json" > "$STUB_DIR/page.1.json"
+	run_bin -n 4 cats
+	assert_status 0
+	assert_eq "$(count_search_calls)" 1
+}
+
+test_empty_page2_stops() {
+	sed 's/"last_page": 2/"last_page": 5/' "$ROOT/tests/fixtures/page1.json" > "$STUB_DIR/page.1.json"
+	use_fixture_page 2 empty.json
+	run_bin -n 4 cats
+	assert_status 0
+	assert_eq "$(count_search_calls)" 2
+	assert_contains "$(cat "$STUB_DIR/fzf.stdin")" 'zxqkdy'
+}
+
+test_api_error() {
+	use_fixture_page 1 error.json
+	STUB_HTTP_CODE=400
+	export STUB_HTTP_CODE
+	run_bin cats
+	assert_status 1
+	assert_contains "$ERR" "Invalid API key"
+}
+
+test_auth_hint() {
+	printf '{"error":"Forbidden"}\n' > "$STUB_DIR/page.1.json"
+	STUB_HTTP_CODE=403
+	export STUB_HTTP_CODE
+	run_bin cats
+	assert_status 1
+	assert_contains "$ERR" "API key"
+}
+
+test_no_results() {
+	run_bin cats
+	assert_status 0
+	assert_contains "$ERR" "No wallpapers found"
+	assert_not_exists "$STUB_DIR/fzf.log"
+}
+
+test_fzf_rows() {
+	use_default_pages
+	STUB_FZF_SELECT=zxqkdy
+	export STUB_FZF_SELECT
+	run_bin cats
+	assert_status 0
+	line=$(grep '^zxqkdy' "$STUB_DIR/fzf.stdin")
+	[ -n "$line" ] || fail "zxqkdy row missing from fzf.stdin"
+	assert_eq "$(printf '%s\n' "$line" | awk -F '\t' '{print NF}')" 8
+	assert_eq "$(printf '%s\n' "$line" | cut -f2)" "1920x1280"
+	assert_eq "$(printf '%s\n' "$line" | cut -f5)" "1.0M"
+	assert_eq "$(printf '%s\n' "$line" | cut -f6)" "zxqkdy.jpg"
+	assert_eq "$(printf '%s\n' "$line" | cut -f8)" "https://w.wallhaven.cc/full/zx/wallhaven-zxqkdy.jpg"
+	fzfargs=$(cat "$STUB_DIR/fzf.log")
+	assert_contains "$fzfargs" "--multi"
+	assert_contains "$fzfargs" "--with-nth 1..5"
+	assert_contains "$fzfargs" "--delimiter"
+}
+
+test_fzf_cancel() {
+	use_fixture_page 1 page1.json
+	run_bin -n 1 cats
+	assert_status 0
+	assert_eq "$(wc -l < "$STUB_DIR/curl.log" | tr -d ' ')" 1
+}
+
+# ---------------------------------------------------------------------------
 
 for t in test_help test_version test_unknown_opt test_missing_opt_value \
-	test_invalid_values test_missing_dep; do
+	test_invalid_values test_missing_dep \
+	test_query_encoding test_query_special_chars test_dash_query_after_dd \
+	test_precedence test_apikey_stdin_safe test_filters_sent \
+	test_pagination_default test_pagination_stop test_empty_page2_stops \
+	test_api_error test_auth_hint test_no_results test_fzf_rows test_fzf_cancel; do
 	run_test "$t"
 done
 

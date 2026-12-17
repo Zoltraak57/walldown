@@ -75,6 +75,54 @@ load_config() {
 	fi
 }
 
+ENV_VARS="DIR PAGES SORTING ORDER ATLEAST RESOLUTIONS RATIOS COLORS CATEGORIES PURITY API_KEY THUMB_QUALITY CACHE_DIR"
+
+snapshot_env() {
+	for __v in $ENV_VARS; do
+		eval "if [ \"\${WALLDOWN_$__v+x}\" = x ]; then
+			__env_set_$__v=1
+			__env_val_$__v=\$WALLDOWN_$__v
+		else
+			__env_set_$__v=0
+			__env_val_$__v=''
+		fi"
+	done
+}
+
+restore_env() {
+	for __v in $ENV_VARS; do
+		eval "if [ \"\$__env_set_$__v\" = 1 ]; then WALLDOWN_$__v=\$__env_val_$__v; fi"
+	done
+}
+
+prescan_config() {
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--config)
+			[ $# -ge 2 ] || return 0
+			WALLDOWN_CONFIG=$2
+			shift 2
+			;;
+		--config=*)
+			WALLDOWN_CONFIG=${1#*=}
+			shift
+			;;
+		-n | --pages | -d | --dir | -k | --api-key | -s | --sorting | \
+			-o | --order | -p | --purity | -c | --categories | \
+			--atleast | --resolutions | --ratios | --colors | --thumb-quality)
+			[ $# -ge 2 ] || return 0
+			shift 2
+			;;
+		--)
+			return 0
+			;;
+		*)
+			shift
+			;;
+		esac
+	done
+}
+
 parse_args() {
 	SHOW_HELP=0
 	SHOW_VERSION=0
@@ -242,12 +290,129 @@ require_deps() {
 	fi
 }
 
+cleanup() {
+	if [ -n "${RUNDIR:-}" ] && [ -d "$RUNDIR" ]; then
+		rm -rf "$RUNDIR"
+	fi
+}
+
+cfg_escape() {
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+build_search_cfg() {
+	__page=$1
+	printf 'url = "%s"\n' "$API_URL"
+	printf 'get\n'
+	printf 'data-urlencode = "q=%s"\n' "$(cfg_escape "$QUERY")"
+	printf 'data-urlencode = "page=%s"\n' "$__page"
+	printf 'data-urlencode = "categories=%s"\n' "$(cfg_escape "$WALLDOWN_CATEGORIES")"
+	printf 'data-urlencode = "purity=%s"\n' "$(cfg_escape "$WALLDOWN_PURITY")"
+	printf 'data-urlencode = "sorting=%s"\n' "$(cfg_escape "$WALLDOWN_SORTING")"
+	printf 'data-urlencode = "order=%s"\n' "$(cfg_escape "$WALLDOWN_ORDER")"
+	printf 'data-urlencode = "atleast=%s"\n' "$(cfg_escape "$WALLDOWN_ATLEAST")"
+	if [ -n "$WALLDOWN_RESOLUTIONS" ]; then
+		printf 'data-urlencode = "resolutions=%s"\n' "$(cfg_escape "$WALLDOWN_RESOLUTIONS")"
+	fi
+	if [ -n "$WALLDOWN_RATIOS" ]; then
+		printf 'data-urlencode = "ratios=%s"\n' "$(cfg_escape "$WALLDOWN_RATIOS")"
+	fi
+	if [ -n "$WALLDOWN_COLORS" ]; then
+		printf 'data-urlencode = "colors=%s"\n' "$(cfg_escape "$WALLDOWN_COLORS")"
+	fi
+	if [ -n "$WALLDOWN_API_KEY" ]; then
+		printf 'data-urlencode = "apikey=%s"\n' "$(cfg_escape "$WALLDOWN_API_KEY")"
+	fi
+}
+
+fetch_page() {
+	__page=$1
+	__body=$2
+	__code=$(build_search_cfg "$__page" |
+		curl -sS -o "$__body" -w '%{http_code}' -K -) || return 1
+	printf '%s' "$__code"
+}
+
+parse_page() {
+	jq -r --arg q "$WALLDOWN_THUMB_QUALITY" '
+		def human:
+			if . >= 1048576 then
+				((. / 1048576 * 10) | round) as $t
+				| "\(($t / 10) | floor).\($t % 10)M"
+			elif . >= 1024 then ((. / 1024) | round | tostring) + "K"
+			else (tostring) + "B"
+			end;
+		.data[]
+		| [
+			.id,
+			.resolution,
+			.category,
+			.purity,
+			(.file_size | human),
+			((.thumbs[$q] // "") | split("/") | last),
+			(.thumbs[$q] // ""),
+			.path
+		]
+		| @tsv
+	' "$1"
+}
+
+collect_results() {
+	: > "$RESULTS_FILE"
+	RESULT_COUNT=0
+	__page=1
+	__tab=$(printf '\t')
+	while [ "$__page" -le "$WALLDOWN_PAGES" ]; do
+		__body="$RUNDIR/page.$__page.json"
+		__code=$(fetch_page "$__page" "$__body") || die "network error while contacting wallhaven"
+		if [ "$__code" != "200" ]; then
+			__err=$(jq -r '.error // empty' "$__body" 2>/dev/null || true)
+			__msg="wallhaven: ${__err:-unknown error} (HTTP $__code)"
+			case "$__code:$__err" in
+			401:* | 403:* | *:[Aa][Pp][Ii]\ *[Kk][Ee][Yy]*) __msg="$__msg (NSFW purity needs a valid API key: set WALLDOWN_API_KEY or --api-key)" ;;
+			esac
+			die "$__msg"
+		fi
+		jq -e . "$__body" >/dev/null 2>&1 || die "invalid response from wallhaven"
+		__meta=$(jq -r --argjson page "$__page" \
+			'[(.data | length), (.meta.last_page // 1), (.meta.current_page // $page)] | @tsv' \
+			"$__body")
+		__rows=${__meta%%"$__tab"*}
+		__rest=${__meta#*"$__tab"}
+		__last=${__rest%%"$__tab"*}
+		__cur=${__rest#*"$__tab"}
+		if [ "$__rows" -eq 0 ]; then
+			break
+		fi
+		parse_page "$__body" >> "$RESULTS_FILE"
+		RESULT_COUNT=$((RESULT_COUNT + __rows))
+		if [ "$__cur" -ge "$__last" ]; then
+			break
+		fi
+		__page=$((__page + 1))
+	done
+}
+
+select_results() {
+	TAB=$(printf '\t')
+	fzf --multi --delimiter "$TAB" --with-nth 1..5 \
+		--header "Tab: select  Enter: download  Esc: cancel" \
+		--prompt "wallhaven> " < "$RESULTS_FILE" || true
+}
+
 main() {
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	trap cleanup 0
 	SHOW_HELP=0
 	SHOW_VERSION=0
 	QUERY=""
+	WALLDOWN_CONFIG=${WALLDOWN_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/walldownrc}
+	prescan_config "$@"
+	snapshot_env
 	load_defaults
 	load_config
+	restore_env
 	parse_args "$@"
 	if [ "$SHOW_HELP" -eq 1 ]; then
 		usage
@@ -259,7 +424,20 @@ main() {
 	fi
 	validate_config
 	require_deps
-	die "not implemented"
+	[ -n "$QUERY" ] || die "no search query provided"
+	mkdir -p "$WALLDOWN_CACHE_DIR" || die "cannot create cache directory: $WALLDOWN_CACHE_DIR"
+	RUNDIR=$(mktemp -d "$WALLDOWN_CACHE_DIR/run.XXXXXX") || die "cannot create run directory in $WALLDOWN_CACHE_DIR"
+	RESULTS_FILE="$RUNDIR/results.tsv"
+	collect_results
+	if [ "$RESULT_COUNT" -eq 0 ] || [ ! -s "$RESULTS_FILE" ]; then
+		info "No wallpapers found."
+		exit 0
+	fi
+	__selected=$(select_results)
+	if [ -n "$__selected" ]; then
+		__ids=$(printf '%s\n' "$__selected" | awk -F '\t' '{printf "%s%s", sep, $1; sep=", "}')
+		info "Selected: $__ids"
+	fi
 }
 
 main "$@"
