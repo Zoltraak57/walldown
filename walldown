@@ -297,7 +297,24 @@ cleanup() {
 }
 
 cfg_escape() {
-	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+	__ce_in=$1
+	__ce_out=""
+	__ce_cr=$(printf '\r')
+	__ce_tab=$(printf '\t')
+	while [ -n "$__ce_in" ]; do
+		__ce_c=${__ce_in%"${__ce_in#?}"}
+		__ce_in=${__ce_in#?}
+		case $__ce_c in
+		'\') __ce_out="${__ce_out}\\\\" ;;
+		'"') __ce_out="${__ce_out}\\\"" ;;
+		"$__ce_cr") __ce_out="${__ce_out}\\r" ;;
+		"$__ce_tab") __ce_out="${__ce_out}\\t" ;;
+		'
+') __ce_out="${__ce_out}\\n" ;;
+		*) __ce_out="${__ce_out}${__ce_c}" ;;
+		esac
+	done
+	printf '%s' "$__ce_out"
 }
 
 build_search_cfg() {
@@ -368,9 +385,16 @@ collect_results() {
 		if [ "$__code" != "200" ]; then
 			__err=$(jq -r '.error // empty' "$__body" 2>/dev/null || true)
 			__msg="wallhaven: ${__err:-unknown error} (HTTP $__code)"
-			case "$__code:$__err" in
-			401:* | 403:* | *:[Aa][Pp][Ii]\ *[Kk][Ee][Yy]*) __msg="$__msg (NSFW purity needs a valid API key: set WALLDOWN_API_KEY or --api-key)" ;;
+			__auth=0
+			case "$__code" in
+			401 | 403) __auth=1 ;;
 			esac
+			case "$__err" in
+			*[Aa][Pp][Ii]\ [Kk][Ee][Yy]*) __auth=1 ;;
+			esac
+			if [ "$__auth" -eq 1 ]; then
+				__msg="$__msg (NSFW purity needs a valid API key: set WALLDOWN_API_KEY or --api-key)"
+			fi
 			die "$__msg"
 		fi
 		jq -e . "$__body" >/dev/null 2>&1 || die "invalid response from wallhaven"
@@ -399,7 +423,7 @@ quote_sh() {
 
 download_thumbs() {
 	export RUNDIR
-	awk -F '\t' '{print $6, $7}' "$RESULTS_FILE" |
+	awk -F '\t' '$6 != "" && $7 != "" {print $6, $7}' "$RESULTS_FILE" |
 		xargs -P 8 -n 2 sh -c 'curl -fsS --max-time 20 -o "$RUNDIR/$1" "$2" 2>/dev/null || rm -f "$RUNDIR/$1"' _
 }
 
@@ -443,11 +467,12 @@ download_one() {
 
 download_selected() {
 	__selected_file=$1
-	__table=$(printf '\t')
 	mkdir -p "$WALLDOWN_DIR" || die "cannot create download directory: $WALLDOWN_DIR"
 	: > "$RUNDIR/dl_status.tsv"
 	__running=0
-	while IFS="$__table" read -r __id __res __cat __pur __size __thumb __thumburl __path; do
+	while IFS= read -r __line; do
+		[ -n "$__line" ] || continue
+		__path=$(printf '%s\n' "$__line" | cut -f8)
 		[ -n "$__path" ] || continue
 		__filename=${__path##*/}
 		if [ -s "$WALLDOWN_DIR/$__filename" ]; then
@@ -462,6 +487,16 @@ download_selected() {
 		fi
 	done < "$__selected_file"
 	wait
+	while IFS= read -r __line; do
+		[ -n "$__line" ] || continue
+		__st=$(printf '%s\n' "$__line" | cut -f1)
+		__fn=$(printf '%s\n' "$__line" | cut -f2)
+		case $__st in
+		ok) printf 'ok: %s\n' "$__fn" >&2 ;;
+		skip) printf 'skip: %s\n' "$__fn" >&2 ;;
+		fail) printf 'fail: %s\n' "$__fn" >&2 ;;
+		esac
+	done < "$RUNDIR/dl_status.tsv"
 	__ok=$(awk -F '\t' '$1 == "ok" { n++ } END { print n + 0 }' "$RUNDIR/dl_status.tsv")
 	__skip=$(awk -F '\t' '$1 == "skip" { n++ } END { print n + 0 }' "$RUNDIR/dl_status.tsv")
 	__fail=$(awk -F '\t' '$1 == "fail" { n++ } END { print n + 0 }' "$RUNDIR/dl_status.tsv")
