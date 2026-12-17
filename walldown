@@ -428,8 +428,14 @@ download_thumbs() {
 }
 
 prompt_query() {
-	printf 'search wallhaven: ' >&2
+	if [ -t 2 ]; then
+		printf '\033[40m\033[97m  ┌──────────────────────────────────┐\n  │  walldown · wallhaven search     │\n  └──────────────────────────────────┘\033[0m\n' >&2
+		printf '\033[40m\033[97m  search wallhaven: \033[1m' >&2
+	else
+		printf 'search wallhaven: ' >&2
+	fi
 	IFS= read -r QUERY || QUERY=""
+	[ -t 2 ] && printf '\033[0m' >&2
 }
 
 select_results() {
