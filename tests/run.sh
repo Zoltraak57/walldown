@@ -554,6 +554,21 @@ test_default_dir() {
 }
 
 # ---------------------------------------------------------------------------
+# Task 5: packaging
+# ---------------------------------------------------------------------------
+
+test_make_install() {
+	dest="$SANDBOX/installroot"
+	mkdir -p "$dest"
+	DESTDIR="$dest" make -C "$ROOT" install >/dev/null
+	bin="$dest/usr/local/bin/walldown"
+	assert_exists "$bin"
+	[ -x "$bin" ] || fail "installed walldown is not executable"
+	DESTDIR="$dest" make -C "$ROOT" uninstall >/dev/null
+	assert_not_exists "$bin"
+}
+
+# ---------------------------------------------------------------------------
 
 for t in test_help test_version test_unknown_opt test_missing_opt_value \
 	test_invalid_values test_missing_dep \
@@ -566,7 +581,7 @@ for t in test_help test_version test_unknown_opt test_missing_opt_value \
 	test_space_in_home \
 	test_download_selected test_skip_existing test_zero_byte_redownload \
 	test_stale_part_ignored test_partial_failure test_custom_dir_spaces \
-	test_rundir_cleaned test_default_dir; do
+	test_rundir_cleaned test_default_dir test_make_install; do
 	run_test "$t"
 done
 
