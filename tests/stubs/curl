@@ -1,0 +1,68 @@
+#!/bin/sh
+# Stub curl for walldown tests: logs calls, serves fixture pages, fakes downloads.
+dir=${STUB_DIR:?STUB_DIR not set}
+printf '%s\n' "$*" >> "$dir/curl.log"
+
+has_k=0
+write_fmt=0
+out=""
+url=""
+prev=""
+for a in "$@"; do
+	if [ "$prev" = "-o" ]; then
+		out=$a
+		prev=""
+		continue
+	fi
+	if [ "$prev" = "-w" ]; then
+		write_fmt=1
+		prev=""
+		continue
+	fi
+	if [ "$prev" = "-K" ]; then
+		has_k=1
+		prev=""
+		continue
+	fi
+	case $a in
+	-K) prev="-K" ;;
+	-o) prev="-o" ;;
+	-w) prev="-w" ;;
+	-*) ;;
+	*) url=$a ;;
+	esac
+done
+
+if [ "$has_k" -eq 1 ]; then
+	cat > "$dir/curl.stdin"
+	cat "$dir/curl.stdin" >> "$dir/curl.cfg"
+fi
+
+if [ "$write_fmt" -eq 1 ]; then
+	page=1
+	if [ -f "$dir/curl.stdin" ]; then
+		page=$(sed -n 's/^data-urlencode = "page=\([0-9][0-9]*\)"$/\1/p' "$dir/curl.stdin" | head -n 1)
+		[ -n "$page" ] || page=1
+	fi
+	if [ -f "$dir/page.$page.json" ]; then
+		cp "$dir/page.$page.json" "$out"
+	elif [ -f "$dir/page.json" ]; then
+		cp "$dir/page.json" "$out"
+	else
+		printf '{"data":[],"meta":{"current_page":1,"last_page":1}}\n' > "$out"
+	fi
+	printf '%s' "${STUB_HTTP_CODE:-200}"
+	exit 0
+fi
+
+if [ -n "${STUB_FAIL_URL:-}" ]; then
+	case $url in
+	$STUB_FAIL_URL) exit 22 ;;
+	esac
+fi
+if [ -n "$out" ]; then
+	printf 'content of %s\n' "$url" > "$out"
+else
+	printf 'content of %s\n' "$url"
+fi
+exit 0

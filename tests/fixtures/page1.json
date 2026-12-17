@@ -1,0 +1,58 @@
+{
+  "data": [
+    {
+      "id": "zxqkdy",
+      "url": "https://wallhaven.cc/w/zxqkdy",
+      "short_url": "https://whvn.cc/zxqkdy",
+      "views": 100,
+      "favorites": 10,
+      "source": "",
+      "purity": "sfw",
+      "category": "general",
+      "dimension_x": 1920,
+      "dimension_y": 1280,
+      "resolution": "1920x1280",
+      "ratio": "1.5",
+      "file_size": 1056443,
+      "file_type": "image/jpeg",
+      "created_at": "2024-01-01 00:00:00",
+      "thumbs": {
+        "large": "https://th.wallhaven.cc/lg/zx/zxqkdy.jpg",
+        "original": "https://th.wallhaven.cc/orig/zx/zxqkdy.jpg",
+        "small": "https://th.wallhaven.cc/small/zx/zxqkdy.jpg"
+      },
+      "path": "https://w.wallhaven.cc/full/zx/wallhaven-zxqkdy.jpg"
+    },
+    {
+      "id": "abc123",
+      "url": "https://wallhaven.cc/w/abc123",
+      "short_url": "https://whvn.cc/abc123",
+      "views": 50,
+      "favorites": 5,
+      "source": "",
+      "purity": "sketchy",
+      "category": "anime",
+      "dimension_x": 2560,
+      "dimension_y": 1440,
+      "resolution": "2560x1440",
+      "ratio": "1.78",
+      "file_size": 2097152,
+      "file_type": "image/png",
+      "created_at": "2024-01-02 00:00:00",
+      "thumbs": {
+        "large": "https://th.wallhaven.cc/lg/ab/abc123.png",
+        "original": "https://th.wallhaven.cc/orig/ab/abc123.png",
+        "small": "https://th.wallhaven.cc/small/ab/abc123.png"
+      },
+      "path": "https://w.wallhaven.cc/full/ab/wallhaven-abc123.png"
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "last_page": 2,
+    "per_page": 24,
+    "total": 3,
+    "query": "nature",
+    "seed": null
+  }
+}

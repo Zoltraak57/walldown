@@ -1,0 +1,553 @@
+#!/bin/sh
+# walldown — search and download wallpapers from wallhaven.cc
+set -u
+
+VERSION="0.1.0"
+API_URL="https://wallhaven.cc/api/v1/search"
+
+info() {
+	printf '%s\n' "$1" >&2
+	if command -v notify-send >/dev/null 2>&1; then
+		notify-send walldown "$1" >/dev/null 2>&1 || true
+	fi
+}
+
+die() {
+	printf 'walldown: %s\n' "$1" >&2
+	exit 1
+}
+
+version() {
+	printf 'walldown %s\n' "$VERSION"
+}
+
+usage() {
+	cat <<EOF
+Usage: walldown [options] [query words...]
+
+Search wallhaven.cc, preview results in fzf, and download selected wallpapers.
+
+Options:
+  -n, --pages N          number of result pages to fetch (default: 2, max: 20)
+  -d, --dir DIR          download directory (default: \$XDG_DATA_HOME/walldown)
+  -k, --api-key KEY      wallhaven API key (prefer config or env; visible in process args)
+  -s, --sorting S        relevance|random|date_added|views|favorites|toplist
+  -o, --order O          desc|asc
+  -p, --purity BITS      purity bitmask, 3 chars of 0/1 (default: 100)
+  -c, --categories BITS  category bitmask, 3 chars of 0/1 (default: 111)
+      --atleast RES      minimum resolution, WxH (default: 1920x1080)
+      --resolutions LIST comma-separated exact resolutions (WxH,WxH,...)
+      --ratios LIST      comma-separated aspect ratios (16x9,16x10,...)
+      --colors HEX       wallhaven color filter (e.g. 660000)
+      --thumb-quality Q  large|original|small (default: large)
+      --config FILE      config file (default: $WALLDOWN_CONFIG)
+  -h, --help             show this help
+  -V, --version          show version
+
+Config file variables: WALLDOWN_DIR, WALLDOWN_PAGES, WALLDOWN_SORTING,
+WALLDOWN_ORDER, WALLDOWN_ATLEAST, WALLDOWN_RESOLUTIONS, WALLDOWN_RATIOS,
+WALLDOWN_COLORS, WALLDOWN_CATEGORIES, WALLDOWN_PURITY, WALLDOWN_API_KEY,
+WALLDOWN_THUMB_QUALITY, WALLDOWN_CACHE_DIR.
+EOF
+}
+
+load_defaults() {
+	: "${WALLDOWN_CONFIG:=${XDG_CONFIG_HOME:-$HOME/.config}/walldownrc}"
+	: "${WALLDOWN_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/walldown}"
+	: "${WALLDOWN_PAGES:=2}"
+	: "${WALLDOWN_SORTING:=relevance}"
+	: "${WALLDOWN_ORDER:=desc}"
+	: "${WALLDOWN_ATLEAST:=1920x1080}"
+	: "${WALLDOWN_RESOLUTIONS:=}"
+	: "${WALLDOWN_RATIOS:=}"
+	: "${WALLDOWN_COLORS:=}"
+	: "${WALLDOWN_CATEGORIES:=111}"
+	: "${WALLDOWN_PURITY:=100}"
+	: "${WALLDOWN_API_KEY:=}"
+	: "${WALLDOWN_THUMB_QUALITY:=large}"
+	: "${WALLDOWN_CACHE_DIR:=${XDG_CACHE_HOME:-$HOME/.cache}/walldown}"
+}
+
+load_config() {
+	if [ -r "$WALLDOWN_CONFIG" ]; then
+		# shellcheck disable=SC1090
+		. "$WALLDOWN_CONFIG"
+	fi
+}
+
+ENV_VARS="DIR PAGES SORTING ORDER ATLEAST RESOLUTIONS RATIOS COLORS CATEGORIES PURITY API_KEY THUMB_QUALITY CACHE_DIR"
+
+snapshot_env() {
+	for __v in $ENV_VARS; do
+		eval "if [ \"\${WALLDOWN_$__v+x}\" = x ]; then
+			__env_set_$__v=1
+			__env_val_$__v=\$WALLDOWN_$__v
+		else
+			__env_set_$__v=0
+			__env_val_$__v=''
+		fi"
+	done
+}
+
+restore_env() {
+	for __v in $ENV_VARS; do
+		eval "if [ \"\$__env_set_$__v\" = 1 ]; then WALLDOWN_$__v=\$__env_val_$__v; fi"
+	done
+}
+
+prescan_config() {
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--config)
+			[ $# -ge 2 ] || return 0
+			WALLDOWN_CONFIG=$2
+			shift 2
+			;;
+		--config=*)
+			WALLDOWN_CONFIG=${1#*=}
+			shift
+			;;
+		-n | --pages | -d | --dir | -k | --api-key | -s | --sorting | \
+			-o | --order | -p | --purity | -c | --categories | \
+			--atleast | --resolutions | --ratios | --colors | --thumb-quality)
+			[ $# -ge 2 ] || return 0
+			shift 2
+			;;
+		--)
+			return 0
+			;;
+		*)
+			shift
+			;;
+		esac
+	done
+}
+
+parse_args() {
+	SHOW_HELP=0
+	SHOW_VERSION=0
+	QUERY=""
+	while [ $# -gt 0 ]; do
+		arg=$1
+		has_val=0
+		val=""
+		case $arg in
+		--*=*)
+			opt=${arg%%=*}
+			val=${arg#*=}
+			has_val=1
+			;;
+		*)
+			opt=$arg
+			;;
+		esac
+		case $opt in
+		--)
+			shift
+			while [ $# -gt 0 ]; do
+				QUERY="${QUERY:+$QUERY }$1"
+				shift
+			done
+			return 0
+			;;
+		-h | --help)
+			SHOW_HELP=1
+			shift
+			;;
+		-V | --version)
+			SHOW_VERSION=1
+			shift
+			;;
+		-n | --pages | -d | --dir | -k | --api-key | -s | --sorting | \
+			-o | --order | -p | --purity | -c | --categories | \
+			--atleast | --resolutions | --ratios | --colors | \
+			--thumb-quality | --config)
+			if [ "$has_val" -eq 0 ]; then
+				[ $# -ge 2 ] || die "option requires a value: $opt"
+				val=$2
+				shift
+			fi
+			case $opt in
+			-n | --pages) WALLDOWN_PAGES=$val ;;
+			-d | --dir) WALLDOWN_DIR=$val ;;
+			-k | --api-key) WALLDOWN_API_KEY=$val ;;
+			-s | --sorting) WALLDOWN_SORTING=$val ;;
+			-o | --order) WALLDOWN_ORDER=$val ;;
+			-p | --purity) WALLDOWN_PURITY=$val ;;
+			-c | --categories) WALLDOWN_CATEGORIES=$val ;;
+			--atleast) WALLDOWN_ATLEAST=$val ;;
+			--resolutions) WALLDOWN_RESOLUTIONS=$val ;;
+			--ratios) WALLDOWN_RATIOS=$val ;;
+			--colors) WALLDOWN_COLORS=$val ;;
+			--thumb-quality) WALLDOWN_THUMB_QUALITY=$val ;;
+			--config) WALLDOWN_CONFIG=$val ;;
+			esac
+			shift
+			;;
+		-*)
+			die "unknown option: $arg"
+			;;
+		*)
+			QUERY="${QUERY:+$QUERY }$arg"
+			shift
+			;;
+		esac
+	done
+}
+
+valid_number() {
+	case $1 in
+	'' | *[!0-9]*) return 1 ;;
+	esac
+	return 0
+}
+
+valid_dimension() {
+	case $1 in
+	*x*) ;;
+	*) return 1 ;;
+	esac
+	width=${1%%x*}
+	height=${1#*x}
+	valid_number "$width" || return 1
+	valid_number "$height" || return 1
+	[ "$width" -gt 0 ] && [ "$height" -gt 0 ]
+}
+
+valid_dim_list() {
+	rest=$1
+	while [ -n "$rest" ]; do
+		item=${rest%%,*}
+		case $rest in
+		*,*) rest=${rest#*,} ;;
+		*) rest="" ;;
+		esac
+		valid_dimension "$item" || return 1
+	done
+	return 0
+}
+
+valid_color_list() {
+	rest=$1
+	while [ -n "$rest" ]; do
+		item=${rest%%,*}
+		case $rest in
+		*,*) rest=${rest#*,} ;;
+		*) rest="" ;;
+		esac
+		case $item in
+		'' | *[!0-9a-fA-F]*) return 1 ;;
+		esac
+		[ "${#item}" -ge 3 ] && [ "${#item}" -le 6 ] || return 1
+	done
+	return 0
+}
+
+validate_config() {
+	valid_number "$WALLDOWN_PAGES" || die "invalid --pages: $WALLDOWN_PAGES (must be an integer 1-20)"
+	[ "$WALLDOWN_PAGES" -ge 1 ] && [ "$WALLDOWN_PAGES" -le 20 ] ||
+		die "invalid --pages: $WALLDOWN_PAGES (must be an integer 1-20)"
+	case $WALLDOWN_SORTING in
+	relevance | random | date_added | views | favorites | toplist) ;;
+	*) die "invalid --sorting: $WALLDOWN_SORTING" ;;
+	esac
+	case $WALLDOWN_ORDER in
+	desc | asc) ;;
+	*) die "invalid --order: $WALLDOWN_ORDER" ;;
+	esac
+	case $WALLDOWN_THUMB_QUALITY in
+	large | original | small) ;;
+	*) die "invalid --thumb-quality: $WALLDOWN_THUMB_QUALITY" ;;
+	esac
+	case $WALLDOWN_CATEGORIES in
+	[01][01][01]) ;;
+	*) die "invalid --categories: $WALLDOWN_CATEGORIES (3 characters of 0/1)" ;;
+	esac
+	case $WALLDOWN_PURITY in
+	[01][01][01]) ;;
+	*) die "invalid --purity: $WALLDOWN_PURITY (3 characters of 0/1)" ;;
+	esac
+	valid_dimension "$WALLDOWN_ATLEAST" || die "invalid --atleast: $WALLDOWN_ATLEAST (expected WxH)"
+	if [ -n "$WALLDOWN_RESOLUTIONS" ]; then
+		valid_dim_list "$WALLDOWN_RESOLUTIONS" || die "invalid --resolutions: $WALLDOWN_RESOLUTIONS"
+	fi
+	if [ -n "$WALLDOWN_RATIOS" ]; then
+		valid_dim_list "$WALLDOWN_RATIOS" || die "invalid --ratios: $WALLDOWN_RATIOS"
+	fi
+	if [ -n "$WALLDOWN_COLORS" ]; then
+		valid_color_list "$WALLDOWN_COLORS" || die "invalid --colors: $WALLDOWN_COLORS"
+	fi
+}
+
+require_deps() {
+	for dep in curl jq fzf; do
+		command -v "$dep" >/dev/null 2>&1 || die "missing dependency: $dep (install it and try again)"
+	done
+	if command -v chafa >/dev/null 2>&1; then
+		HAVE_CHAFA=1
+	else
+		HAVE_CHAFA=0
+	fi
+}
+
+cleanup() {
+	if [ -n "${RUNDIR:-}" ] && [ -d "$RUNDIR" ]; then
+		rm -rf "$RUNDIR"
+	fi
+}
+
+cfg_escape() {
+	__ce_in=$1
+	__ce_out=""
+	__ce_cr=$(printf '\r')
+	__ce_tab=$(printf '\t')
+	while [ -n "$__ce_in" ]; do
+		__ce_c=${__ce_in%"${__ce_in#?}"}
+		__ce_in=${__ce_in#?}
+		case $__ce_c in
+		'\') __ce_out="${__ce_out}\\\\" ;;
+		'"') __ce_out="${__ce_out}\\\"" ;;
+		"$__ce_cr") __ce_out="${__ce_out}\\r" ;;
+		"$__ce_tab") __ce_out="${__ce_out}\\t" ;;
+		'
+') __ce_out="${__ce_out}\\n" ;;
+		*) __ce_out="${__ce_out}${__ce_c}" ;;
+		esac
+	done
+	printf '%s' "$__ce_out"
+}
+
+build_search_cfg() {
+	__page=$1
+	printf 'url = "%s"\n' "$API_URL"
+	printf 'get\n'
+	printf 'data-urlencode = "q=%s"\n' "$(cfg_escape "$QUERY")"
+	printf 'data-urlencode = "page=%s"\n' "$__page"
+	printf 'data-urlencode = "categories=%s"\n' "$(cfg_escape "$WALLDOWN_CATEGORIES")"
+	printf 'data-urlencode = "purity=%s"\n' "$(cfg_escape "$WALLDOWN_PURITY")"
+	printf 'data-urlencode = "sorting=%s"\n' "$(cfg_escape "$WALLDOWN_SORTING")"
+	printf 'data-urlencode = "order=%s"\n' "$(cfg_escape "$WALLDOWN_ORDER")"
+	printf 'data-urlencode = "atleast=%s"\n' "$(cfg_escape "$WALLDOWN_ATLEAST")"
+	if [ -n "$WALLDOWN_RESOLUTIONS" ]; then
+		printf 'data-urlencode = "resolutions=%s"\n' "$(cfg_escape "$WALLDOWN_RESOLUTIONS")"
+	fi
+	if [ -n "$WALLDOWN_RATIOS" ]; then
+		printf 'data-urlencode = "ratios=%s"\n' "$(cfg_escape "$WALLDOWN_RATIOS")"
+	fi
+	if [ -n "$WALLDOWN_COLORS" ]; then
+		printf 'data-urlencode = "colors=%s"\n' "$(cfg_escape "$WALLDOWN_COLORS")"
+	fi
+	if [ -n "$WALLDOWN_API_KEY" ]; then
+		printf 'data-urlencode = "apikey=%s"\n' "$(cfg_escape "$WALLDOWN_API_KEY")"
+	fi
+}
+
+fetch_page() {
+	__page=$1
+	__body=$2
+	__code=$(build_search_cfg "$__page" |
+		curl -sS -o "$__body" -w '%{http_code}' -K -) || return 1
+	printf '%s' "$__code"
+}
+
+parse_page() {
+	jq -r --arg q "$WALLDOWN_THUMB_QUALITY" '
+		def human:
+			if . >= 1048576 then
+				((. / 1048576 * 10) | round) as $t
+				| "\(($t / 10) | floor).\($t % 10)M"
+			elif . >= 1024 then ((. / 1024) | round | tostring) + "K"
+			else (tostring) + "B"
+			end;
+		.data[]
+		| [
+			.id,
+			.resolution,
+			.category,
+			.purity,
+			(.file_size | human),
+			((.thumbs[$q] // "") | split("/") | last),
+			(.thumbs[$q] // ""),
+			.path
+		]
+		| @tsv
+	' "$1"
+}
+
+collect_results() {
+	: > "$RESULTS_FILE"
+	RESULT_COUNT=0
+	__page=1
+	__tab=$(printf '\t')
+	while [ "$__page" -le "$WALLDOWN_PAGES" ]; do
+		__body="$RUNDIR/page.$__page.json"
+		__code=$(fetch_page "$__page" "$__body") || die "network error while contacting wallhaven"
+		if [ "$__code" != "200" ]; then
+			__err=$(jq -r '.error // empty' "$__body" 2>/dev/null || true)
+			__msg="wallhaven: ${__err:-unknown error} (HTTP $__code)"
+			__auth=0
+			case "$__code" in
+			401 | 403) __auth=1 ;;
+			esac
+			case "$__err" in
+			*[Aa][Pp][Ii]\ [Kk][Ee][Yy]*) __auth=1 ;;
+			esac
+			if [ "$__auth" -eq 1 ]; then
+				__msg="$__msg (NSFW purity needs a valid API key: set WALLDOWN_API_KEY or --api-key)"
+			fi
+			die "$__msg"
+		fi
+		jq -e . "$__body" >/dev/null 2>&1 || die "invalid response from wallhaven"
+		__meta=$(jq -r --argjson page "$__page" \
+			'[(.data | length), (.meta.last_page // 1), (.meta.current_page // $page)] | @tsv' \
+			"$__body")
+		__rows=${__meta%%"$__tab"*}
+		__rest=${__meta#*"$__tab"}
+		__last=${__rest%%"$__tab"*}
+		__cur=${__rest#*"$__tab"}
+		if [ "$__rows" -eq 0 ]; then
+			break
+		fi
+		parse_page "$__body" >> "$RESULTS_FILE"
+		RESULT_COUNT=$((RESULT_COUNT + __rows))
+		if [ "$__cur" -ge "$__last" ]; then
+			break
+		fi
+		__page=$((__page + 1))
+	done
+}
+
+quote_sh() {
+	printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+download_thumbs() {
+	export RUNDIR
+	awk -F '\t' '$6 != "" && $7 != "" {print $6, $7}' "$RESULTS_FILE" |
+		xargs -P 8 -n 2 sh -c 'curl -fsS --max-time 20 -o "$RUNDIR/$1" "$2" 2>/dev/null || rm -f "$RUNDIR/$1"' _
+}
+
+prompt_query() {
+	QUERY=$(printf '' | fzf --print-query --prompt "search wallhaven: " 2>/dev/null | sed -n 1p) || true
+}
+
+select_results() {
+	TAB=$(printf '\t')
+	__header="Tab: select  Enter: download  Esc: cancel"
+	if [ "$HAVE_CHAFA" -eq 1 ]; then
+		__preview="chafa --size=\"\${FZF_PREVIEW_COLUMNS:-60}x\${FZF_PREVIEW_LINES:-30}\" $(quote_sh "$RUNDIR")/{6} 2>/dev/null || printf 'no preview'"
+		fzf --multi --delimiter "$TAB" --with-nth 1..5 \
+			--header "$__header" \
+			--prompt "wallhaven> " \
+			--preview "$__preview" \
+			--preview-window "right,55%,border-left" \
+			< "$RESULTS_FILE" || true
+	else
+		fzf --multi --delimiter "$TAB" --with-nth 1..5 \
+			--header "$__header" \
+			--prompt "wallhaven> " \
+			< "$RESULTS_FILE" || true
+	fi
+}
+
+download_one() {
+	__filename=$1
+	__url=$2
+	__target="$WALLDOWN_DIR/$__filename"
+	__part="$__target.part"
+	if curl -fsS --retry 2 --connect-timeout 20 -o "$__part" "$__url" >/dev/null 2>&1 &&
+		[ -s "$__part" ]; then
+		mv -f "$__part" "$__target"
+		printf 'ok\t%s\n' "$__filename" >> "$RUNDIR/dl_status.tsv"
+	else
+		rm -f "$__part"
+		printf 'fail\t%s\n' "$__filename" >> "$RUNDIR/dl_status.tsv"
+	fi
+}
+
+download_selected() {
+	__selected_file=$1
+	mkdir -p "$WALLDOWN_DIR" || die "cannot create download directory: $WALLDOWN_DIR"
+	: > "$RUNDIR/dl_status.tsv"
+	__running=0
+	while IFS= read -r __line; do
+		[ -n "$__line" ] || continue
+		__path=$(printf '%s\n' "$__line" | cut -f8)
+		[ -n "$__path" ] || continue
+		__filename=${__path##*/}
+		if [ -s "$WALLDOWN_DIR/$__filename" ]; then
+			printf 'skip\t%s\n' "$__filename" >> "$RUNDIR/dl_status.tsv"
+			continue
+		fi
+		download_one "$__filename" "$__path" < /dev/null &
+		__running=$((__running + 1))
+		if [ "$__running" -ge 4 ]; then
+			wait
+			__running=0
+		fi
+	done < "$__selected_file"
+	wait
+	while IFS= read -r __line; do
+		[ -n "$__line" ] || continue
+		__st=$(printf '%s\n' "$__line" | cut -f1)
+		__fn=$(printf '%s\n' "$__line" | cut -f2)
+		case $__st in
+		ok) printf 'ok: %s\n' "$__fn" >&2 ;;
+		skip) printf 'skip: %s\n' "$__fn" >&2 ;;
+		fail) printf 'fail: %s\n' "$__fn" >&2 ;;
+		esac
+	done < "$RUNDIR/dl_status.tsv"
+	__ok=$(awk -F '\t' '$1 == "ok" { n++ } END { print n + 0 }' "$RUNDIR/dl_status.tsv")
+	__skip=$(awk -F '\t' '$1 == "skip" { n++ } END { print n + 0 }' "$RUNDIR/dl_status.tsv")
+	__fail=$(awk -F '\t' '$1 == "fail" { n++ } END { print n + 0 }' "$RUNDIR/dl_status.tsv")
+	info "Downloaded: $__ok  Skipped: $__skip  Failed: $__fail"
+	info "Saved to: $WALLDOWN_DIR"
+	[ "$__fail" -eq 0 ]
+}
+
+main() {
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	trap cleanup 0
+	SHOW_HELP=0
+	SHOW_VERSION=0
+	QUERY=""
+	WALLDOWN_CONFIG=${WALLDOWN_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/walldownrc}
+	prescan_config "$@"
+	snapshot_env
+	load_defaults
+	load_config
+	restore_env
+	parse_args "$@"
+	if [ "$SHOW_HELP" -eq 1 ]; then
+		usage
+		exit 0
+	fi
+	if [ "$SHOW_VERSION" -eq 1 ]; then
+		version
+		exit 0
+	fi
+	validate_config
+	require_deps
+	if [ -z "$QUERY" ]; then
+		prompt_query
+		[ -n "$QUERY" ] || exit 0
+	fi
+	mkdir -p "$WALLDOWN_CACHE_DIR" || die "cannot create cache directory: $WALLDOWN_CACHE_DIR"
+	RUNDIR=$(mktemp -d "$WALLDOWN_CACHE_DIR/run.XXXXXX") || die "cannot create run directory in $WALLDOWN_CACHE_DIR"
+	RESULTS_FILE="$RUNDIR/results.tsv"
+	collect_results
+	if [ "$RESULT_COUNT" -eq 0 ] || [ ! -s "$RESULTS_FILE" ]; then
+		info "No wallpapers found."
+		exit 0
+	fi
+	download_thumbs
+	__selected=$(select_results)
+	if [ -z "$__selected" ]; then
+		exit 0
+	fi
+	printf '%s\n' "$__selected" > "$RUNDIR/selected.tsv"
+	download_selected "$RUNDIR/selected.tsv"
+}
+
+main "$@"
