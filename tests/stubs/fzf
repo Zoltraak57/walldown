@@ -2,11 +2,16 @@
 # Stub fzf for walldown tests: logs calls, prints selected ids from fzf.stdin.
 dir=${STUB_DIR:?STUB_DIR not set}
 printf '%s\n' "$*" >> "$dir/fzf.log"
+prev=""
 for a in "$@"; do
 	if [ "$a" = "--print-query" ]; then
 		printf '%s\n' "${STUB_FZF_QUERY:-}"
 		exit 0
 	fi
+	if [ "$prev" = "--preview" ]; then
+		printf '%s\n' "$a" > "$dir/fzf.preview"
+	fi
+	prev=$a
 done
 cat > "$dir/fzf.stdin"
 [ -z "${STUB_FZF_SELECT:-}" ] && exit 0

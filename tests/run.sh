@@ -395,6 +395,17 @@ test_preview_with_chafa() {
 	assert_contains "$fzfargs" "--format symbols"
 	assert_contains "$fzfargs" "--animate off"
 	assert_contains "$fzfargs" "walldown/run."
+	preview=$(cat "$STUB_DIR/fzf.preview")
+	case $preview in
+	"sh -c "*) ;;
+	*) fail "preview must run via sh, not the user's shell: $preview" ;;
+	esac
+	if command -v fish >/dev/null 2>&1; then
+		: > "$STUB_DIR/chafa.log"
+		sub=$(printf '%s' "$preview" | sed 's/{6}/zxqkdy.jpg/g')
+		fish -c "$sub" >/dev/null 2>&1 || fail "preview failed under fish: $preview"
+		assert_contains "$(cat "$STUB_DIR/chafa.log")" "zxqkdy.jpg"
+	fi
 }
 
 test_preview_without_chafa() {
