@@ -393,11 +393,37 @@ collect_results() {
 	done
 }
 
+quote_sh() {
+	printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+download_thumbs() {
+	export RUNDIR
+	awk -F '\t' '{print $6, $7}' "$RESULTS_FILE" |
+		xargs -P 8 -n 2 sh -c 'curl -fsS --max-time 20 -o "$RUNDIR/$1" "$2" 2>/dev/null || rm -f "$RUNDIR/$1"' _
+}
+
+prompt_query() {
+	QUERY=$(printf '' | fzf --print-query --prompt "search wallhaven: " 2>/dev/null | sed -n 1p) || true
+}
+
 select_results() {
 	TAB=$(printf '\t')
-	fzf --multi --delimiter "$TAB" --with-nth 1..5 \
-		--header "Tab: select  Enter: download  Esc: cancel" \
-		--prompt "wallhaven> " < "$RESULTS_FILE" || true
+	__header="Tab: select  Enter: download  Esc: cancel"
+	if [ "$HAVE_CHAFA" -eq 1 ]; then
+		__preview="chafa --size=\"\${FZF_PREVIEW_COLUMNS:-60}x\${FZF_PREVIEW_LINES:-30}\" $(quote_sh "$RUNDIR")/{6} 2>/dev/null || printf 'no preview'"
+		fzf --multi --delimiter "$TAB" --with-nth 1..5 \
+			--header "$__header" \
+			--prompt "wallhaven> " \
+			--preview "$__preview" \
+			--preview-window "right,55%,border-left" \
+			< "$RESULTS_FILE" || true
+	else
+		fzf --multi --delimiter "$TAB" --with-nth 1..5 \
+			--header "$__header" \
+			--prompt "wallhaven> " \
+			< "$RESULTS_FILE" || true
+	fi
 }
 
 main() {
@@ -424,7 +450,10 @@ main() {
 	fi
 	validate_config
 	require_deps
-	[ -n "$QUERY" ] || die "no search query provided"
+	if [ -z "$QUERY" ]; then
+		prompt_query
+		[ -n "$QUERY" ] || exit 0
+	fi
 	mkdir -p "$WALLDOWN_CACHE_DIR" || die "cannot create cache directory: $WALLDOWN_CACHE_DIR"
 	RUNDIR=$(mktemp -d "$WALLDOWN_CACHE_DIR/run.XXXXXX") || die "cannot create run directory in $WALLDOWN_CACHE_DIR"
 	RESULTS_FILE="$RUNDIR/results.tsv"
@@ -433,6 +462,7 @@ main() {
 		info "No wallpapers found."
 		exit 0
 	fi
+	download_thumbs
 	__selected=$(select_results)
 	if [ -n "$__selected" ]; then
 		__ids=$(printf '%s\n' "$__selected" | awk -F '\t' '{printf "%s%s", sep, $1; sep=", "}')

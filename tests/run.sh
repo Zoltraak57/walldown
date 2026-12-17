@@ -322,7 +322,103 @@ test_fzf_cancel() {
 	use_fixture_page 1 page1.json
 	run_bin -n 1 cats
 	assert_status 0
-	assert_eq "$(wc -l < "$STUB_DIR/curl.log" | tr -d ' ')" 1
+	assert_not_contains "$(cat "$STUB_DIR/curl.log")" "w.wallhaven.cc"
+}
+
+# ---------------------------------------------------------------------------
+# Task 3: thumbnails, preview, query prompt
+# ---------------------------------------------------------------------------
+
+restricted_path() { # build PATH dir with stubs/tools, excluding tool named $1
+	rp_dir="$SANDBOX/path-no-$1"
+	mkdir -p "$rp_dir"
+	for c in sed curl jq fzf mktemp mkdir rm cat tr awk cp head grep wc cut; do
+		case $c in "$1") continue ;; esac
+		p=$(command -v "$c") || continue
+		ln -sf "$p" "$rp_dir/$c"
+	done
+	printf '%s' "$rp_dir"
+}
+
+test_thumbs_downloaded() {
+	use_fixture_page 1 page1.json
+	run_bin -n 1 cats
+	assert_status 0
+	log=$(cat "$STUB_DIR/curl.log")
+	assert_contains "$log" 'https://th.wallhaven.cc/lg/zx/zxqkdy.jpg'
+	assert_contains "$log" 'https://th.wallhaven.cc/lg/ab/abc123.png'
+	case $log in
+	*"-o "*"/run."*"/zxqkdy.jpg https://th.wallhaven.cc/lg/zx/zxqkdy.jpg"*) ;;
+	*) fail "zxqkdy thumb download call missing: $log" ;;
+	esac
+	case $log in
+	*"/run."*"/abc123.png https://th.wallhaven.cc/lg/ab/abc123.png"*) ;;
+	*) fail "abc123 thumb download call missing: $log" ;;
+	esac
+}
+
+test_thumb_failure_soft() {
+	use_fixture_page 1 page1.json
+	STUB_FAIL_URL='*th.wallhaven*'
+	export STUB_FAIL_URL
+	run_bin -n 1 cats
+	assert_status 0
+	assert_exists "$STUB_DIR/fzf.stdin"
+}
+
+test_preview_with_chafa() {
+	use_fixture_page 1 page1.json
+	run_bin -n 1 cats
+	assert_status 0
+	fzfargs=$(cat "$STUB_DIR/fzf.log")
+	assert_contains "$fzfargs" "--preview"
+	assert_contains "$fzfargs" "--preview-window"
+	assert_contains "$fzfargs" "chafa"
+	assert_contains "$fzfargs" "walldown/run."
+}
+
+test_preview_without_chafa() {
+	use_fixture_page 1 page1.json
+	np=$(restricted_path chafa)
+	PATH="$np"
+	export PATH
+	run_bin -n 1 cats
+	PATH="$ROOT/tests/stubs:$ORIG_PATH"
+	export PATH
+	assert_status 0
+	fzfargs=$(cat "$STUB_DIR/fzf.log")
+	assert_not_contains "$fzfargs" "--preview"
+}
+
+test_prompt_query() {
+	use_fixture_page 1 page1.json
+	STUB_FZF_QUERY=cats
+	export STUB_FZF_QUERY
+	STUB_FZF_SELECT=zxqkdy
+	export STUB_FZF_SELECT
+	run_bin
+	assert_status 0
+	assert_contains "$(cat "$STUB_DIR/fzf.log")" "--print-query"
+	assert_contains "$(curl_cfg)" 'data-urlencode = "q=cats"'
+}
+
+test_prompt_empty_cancel() {
+	STUB_FZF_QUERY=''
+	export STUB_FZF_QUERY
+	run_bin
+	assert_status 0
+	assert_not_exists "$STUB_DIR/curl.log"
+}
+
+test_space_in_home() {
+	use_fixture_page 1 page1.json
+	HOME="$SANDBOX/my home"
+	XDG_CACHE_HOME="$SANDBOX/my cache"
+	mkdir -p "$HOME" "$XDG_CACHE_HOME"
+	export HOME XDG_CACHE_HOME
+	run_bin -n 1 cats
+	assert_status 0
+	assert_contains "$(cat "$STUB_DIR/fzf.log")" "my cache/walldown/run."
 }
 
 # ---------------------------------------------------------------------------
@@ -332,7 +428,10 @@ for t in test_help test_version test_unknown_opt test_missing_opt_value \
 	test_query_encoding test_query_special_chars test_dash_query_after_dd \
 	test_precedence test_apikey_stdin_safe test_filters_sent \
 	test_pagination_default test_pagination_stop test_empty_page2_stops \
-	test_api_error test_auth_hint test_no_results test_fzf_rows test_fzf_cancel; do
+	test_api_error test_auth_hint test_no_results test_fzf_rows test_fzf_cancel \
+	test_thumbs_downloaded test_thumb_failure_soft test_preview_with_chafa \
+	test_preview_without_chafa test_prompt_query test_prompt_empty_cancel \
+	test_space_in_home; do
 	run_test "$t"
 done
 
