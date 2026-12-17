@@ -435,7 +435,7 @@ select_results() {
 	TAB=$(printf '\t')
 	__header="Tab: select  Enter: download  Esc: cancel"
 	if [ "$HAVE_CHAFA" -eq 1 ]; then
-		__preview="chafa --size=\"\${FZF_PREVIEW_COLUMNS:-60}x\${FZF_PREVIEW_LINES:-30}\" $(quote_sh "$RUNDIR")/{6} 2>/dev/null || printf 'no preview'"
+		__preview="chafa --format symbols --animate off --size=\"\${FZF_PREVIEW_COLUMNS:-60}x\${FZF_PREVIEW_LINES:-30}\" $(quote_sh "$RUNDIR")/{6} 2>/dev/null || printf 'no preview'"
 		fzf --multi --delimiter "$TAB" --with-nth 1..5 \
 			--header "$__header" \
 			--prompt "wallhaven> " \
@@ -541,7 +541,9 @@ main() {
 		info "No wallpapers found."
 		exit 0
 	fi
-	download_thumbs
+	if [ "$HAVE_CHAFA" -eq 1 ]; then
+		download_thumbs
+	fi
 	__selected=$(select_results)
 	if [ -z "$__selected" ]; then
 		exit 0

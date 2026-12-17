@@ -350,7 +350,7 @@ test_fzf_cancel() {
 restricted_path() { # build PATH dir with stubs/tools, excluding tool named $1
 	rp_dir="$SANDBOX/path-no-$1"
 	mkdir -p "$rp_dir"
-	for c in sed curl jq fzf mktemp mkdir rm cat tr awk cp head grep wc cut; do
+	for c in sed curl jq fzf sh mktemp mkdir rm mv cat tr awk cp head grep wc cut xargs; do
 		case $c in "$1") continue ;; esac
 		p=$(command -v "$c") || continue
 		ln -sf "$p" "$rp_dir/$c"
@@ -392,6 +392,8 @@ test_preview_with_chafa() {
 	assert_contains "$fzfargs" "--preview"
 	assert_contains "$fzfargs" "--preview-window"
 	assert_contains "$fzfargs" "chafa"
+	assert_contains "$fzfargs" "--format symbols"
+	assert_contains "$fzfargs" "--animate off"
 	assert_contains "$fzfargs" "walldown/run."
 }
 
@@ -406,6 +408,7 @@ test_preview_without_chafa() {
 	assert_status 0
 	fzfargs=$(cat "$STUB_DIR/fzf.log")
 	assert_not_contains "$fzfargs" "--preview"
+	assert_not_contains "$(cat "$STUB_DIR/curl.log")" "th.wallhaven.cc"
 }
 
 test_prompt_query() {

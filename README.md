@@ -45,9 +45,15 @@ walldown --purity 110 -k "$WALLHAVEN_API_KEY" "sci-fi"
 walldown                 # prompts for a query with fzf
 ```
 
-In the picker: type to filter, `Tab` to select multiple results, `Enter` to
-download the selected wallpapers, `Esc` to cancel. Previews of thumbnails are
-shown on the right when `chafa` is installed.
+In the picker: type to filter, arrow keys move the highlight and update the
+preview, `Tab` to select multiple results, `Enter` to download the selected
+wallpapers, `Esc` to cancel. When `chafa` is installed, a preview pane on the
+right renders the highlighted thumbnail in the terminal (truecolor symbols, so
+it works inside `fzf` on kitty, foot, and other terminals). Without `chafa` the
+picker still works, just without the preview pane.
+
+Previews are only shown while picking; the full-size images are downloaded
+after you press `Enter`.
 
 Wallpapers are saved to `$XDG_DATA_HOME/walldown` (usually
 `~/.local/share/walldown`) by default.
