@@ -30,12 +30,22 @@ setup_sandbox() {
 		WALLDOWN_COLORS WALLDOWN_CATEGORIES WALLDOWN_PURITY \
 		WALLDOWN_API_KEY WALLDOWN_THUMB_QUALITY WALLDOWN_CACHE_DIR \
 		WALLDOWN_CONFIG STUB_HTTP_CODE STUB_FZF_SELECT STUB_FZF_QUERY \
-		STUB_FAIL_URL
+		STUB_FAIL_URL KITTY_WINDOW_ID GHOSTTY_RESOURCES_DIR TERM_PROGRAM
+	TERM=xterm-256color
+	export TERM
 	export PATH="$ROOT/tests/stubs:$ORIG_PATH"
 }
 
 run_bin() {
 	OUT=$("$BIN" "$@" </dev/null 2>"$SANDBOX/stderr")
+	STATUS=$?
+	ERR=$(/bin/cat "$SANDBOX/stderr" 2>/dev/null || true)
+}
+
+run_bin_input() {
+	_in=$1
+	shift
+	OUT=$(printf '%s\n' "$_in" | "$BIN" "$@" 2>"$SANDBOX/stderr")
 	STATUS=$?
 	ERR=$(/bin/cat "$SANDBOX/stderr" 2>/dev/null || true)
 }
@@ -424,22 +434,37 @@ test_preview_without_chafa() {
 
 test_prompt_query() {
 	use_fixture_page 1 page1.json
-	STUB_FZF_QUERY=cats
-	export STUB_FZF_QUERY
 	STUB_FZF_SELECT=zxqkdy
 	export STUB_FZF_SELECT
-	run_bin
+	run_bin_input cats
 	assert_status 0
-	assert_contains "$(cat "$STUB_DIR/fzf.log")" "--print-query"
+	assert_contains "$ERR" "search wallhaven:"
+	assert_not_contains "$(cat "$STUB_DIR/fzf.log")" "--print-query"
 	assert_contains "$(curl_cfg)" 'data-urlencode = "q=cats"'
 }
 
 test_prompt_empty_cancel() {
-	STUB_FZF_QUERY=''
-	export STUB_FZF_QUERY
 	run_bin
 	assert_status 0
+	assert_contains "$ERR" "search wallhaven:"
 	assert_not_exists "$STUB_DIR/curl.log"
+}
+
+test_preview_kitty() {
+	use_fixture_page 1 page1.json
+	KITTY_WINDOW_ID=1
+	export KITTY_WINDOW_ID
+	run_bin -n 1 cats
+	assert_status 0
+	preview=$(cat "$STUB_DIR/fzf.preview")
+	assert_contains "$preview" "--format kitty"
+	assert_contains "$preview" "_Ga=d,d=A"
+	if command -v fish >/dev/null 2>&1; then
+		: > "$STUB_DIR/chafa.log"
+		sub=$(printf '%s' "$preview" | sed 's/{6}/zxqkdy.jpg/g')
+		fish -c "$sub" >/dev/null 2>&1 || fail "kitty preview failed under fish: $preview"
+		assert_contains "$(cat "$STUB_DIR/chafa.log")" "--format kitty"
+	fi
 }
 
 test_space_in_home() {
@@ -627,7 +652,8 @@ for t in test_help test_version test_unknown_opt test_missing_opt_value \
 	test_api_error test_auth_hint test_query_newline_injection \
 	test_apikey_newline_escaped test_no_results test_fzf_rows test_fzf_cancel \
 	test_thumbs_downloaded test_thumb_failure_soft test_preview_with_chafa \
-	test_preview_without_chafa test_prompt_query test_prompt_empty_cancel \
+	test_preview_kitty test_preview_without_chafa test_prompt_query \
+	test_prompt_empty_cancel \
 	test_space_in_home \
 	test_download_selected test_skip_existing test_missing_thumb_result \
 	test_zero_byte_redownload test_stale_part_ignored test_partial_failure \

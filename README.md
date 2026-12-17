@@ -42,15 +42,16 @@ make install PREFIX=/usr DESTDIR="$pkgdir"
 walldown nature
 walldown -n 4 -s views --ratios 16x9 "cyberpunk city"
 walldown --purity 110 -k "$WALLHAVEN_API_KEY" "sci-fi"
-walldown                 # prompts for a query with fzf
+walldown                 # prompts "search wallhaven:" in the terminal
 ```
 
 In the picker: type to filter, arrow keys move the highlight and update the
 preview, `Tab` to select multiple results, `Enter` to download the selected
 wallpapers, `Esc` to cancel. When `chafa` is installed, a preview pane on the
-right renders the highlighted thumbnail in the terminal (truecolor symbols, so
-it works inside `fzf` on kitty, foot, and other terminals). Without `chafa` the
-picker still works, just without the preview pane.
+right renders the highlighted thumbnail. In kitty and Ghostty the image is
+drawn with the terminal's native graphics protocol (sharp, full-color); in
+other terminals it falls back to chafa's truecolor symbol rendering. Without
+`chafa` the picker still works, just without the preview pane.
 
 Previews are only shown while picking; the full-size images are downloaded
 after you press `Enter`.

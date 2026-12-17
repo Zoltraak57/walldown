@@ -428,14 +428,27 @@ download_thumbs() {
 }
 
 prompt_query() {
-	QUERY=$(printf '' | fzf --print-query --prompt "search wallhaven: " 2>/dev/null | sed -n 1p) || true
+	printf 'search wallhaven: ' >&2
+	IFS= read -r QUERY || QUERY=""
 }
 
 select_results() {
 	TAB=$(printf '\t')
 	__header="Tab: select  Enter: download  Esc: cancel"
 	if [ "$HAVE_CHAFA" -eq 1 ]; then
-		__preview="sh -c 'chafa --format symbols --animate off --size=\"\${FZF_PREVIEW_COLUMNS:-60}x\${FZF_PREVIEW_LINES:-30}\" \"\$1/{6}\" 2>/dev/null || printf \"no preview\"' _ $(quote_sh "$RUNDIR")"
+		__kitty=0
+		if [ -n "${KITTY_WINDOW_ID:-}" ]; then
+			__kitty=1
+		else
+			case "${TERM:-}${TERM_PROGRAM:-}" in
+			*kitty* | *Kitty* | *ghostty* | *Ghostty*) __kitty=1 ;;
+			esac
+		fi
+		if [ "$__kitty" -eq 1 ]; then
+			__preview="sh -c 'printf \"\\\\033_Ga=d,d=A\\\\033\\\\\\\\\"; chafa --format kitty --animate off --size=\"\${FZF_PREVIEW_COLUMNS:-60}x\${FZF_PREVIEW_LINES:-30}\" \"\$1/{6}\" 2>/dev/null || printf \"no preview\"' _ $(quote_sh "$RUNDIR")"
+		else
+			__preview="sh -c 'chafa --format symbols --animate off --size=\"\${FZF_PREVIEW_COLUMNS:-60}x\${FZF_PREVIEW_LINES:-30}\" \"\$1/{6}\" 2>/dev/null || printf \"no preview\"' _ $(quote_sh "$RUNDIR")"
+		fi
 		fzf --multi --delimiter "$TAB" --with-nth 1..5 \
 			--header "$__header" \
 			--prompt "wallhaven> " \
