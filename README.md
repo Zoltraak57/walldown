@@ -1,126 +1,475 @@
 # walldown
 
-Search, preview, and download wallpapers from [wallhaven.cc](https://wallhaven.cc)
-entirely inside your terminal.
+[English](#english) | [Bahasa Indonesia](#bahasa-indonesia)
 
-walldown is a cleaner rewrite of [waldl](https://github.com/pystardust/waldl)
-in a single POSIX `sh` script:
+**walldown** is a terminal-first wallpaper search and download tool for [Wallhaven](https://wallhaven.cc). It is a clean rewrite of [waldl](https://github.com/pystardust/waldl), built as a single POSIX `sh` script.
 
-- Terminal picker (`fzf`) with live image preview (`chafa`) — no `sxiv`, no X11
-  window, works on Wayland, over SSH, or from a TTY.
-- Real CLI flags and a config file instead of editing defaults in the script.
-- Search filters for sorting, order, minimum/exact resolution, ratio, color,
-  categories, purity, and API key.
-- Parallel thumbnail prefetch and parallel downloads with safe `.part` writes,
-  skip of already-downloaded files, and automatic temp cleanup.
-- The API key is passed to `curl` over stdin so it never shows up in `ps`.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-## Dependencies
+---
 
-Required: `curl`, `jq`, `fzf`.
+## English
 
-Optional: `chafa` (thumbnail preview pane; without it the picker still works),
-`notify-send` (desktop notifications, best effort).
+### Overview
 
-## Install
+Search, preview, and download wallpapers without leaving the terminal:
+
+- Terminal-native picker powered by `fzf`
+- Thumbnail previews powered by `chafa`
+- Native Kitty/Ghostty image protocol support
+- Multi-selection and parallel downloads
+- Config file, environment variables, and CLI options
+- Automatic skip for existing files
+- Safe `.part` downloads with automatic cleanup
+- Works on Wayland, X11, SSH sessions, and TTYs
+
+### Requirements
+
+#### Required
+
+| Tool | Purpose |
+| --- | --- |
+| `curl` | Wallhaven API and file downloads |
+| `jq` | JSON response parsing |
+| `fzf` | Interactive result picker |
+
+#### Optional
+
+| Tool | Purpose |
+| --- | --- |
+| `chafa` | Thumbnail preview pane |
+| `notify-send` | Desktop notifications |
+
+### Installation
+
+Install globally:
 
 ```sh
-make install            # installs to /usr/local/bin/walldown
-make uninstall
+make install
 ```
 
-Use `PREFIX` and `DESTDIR` for other locations:
+This installs `walldown` to `/usr/local/bin/walldown`.
+
+Install for the current user:
 
 ```sh
 make install PREFIX="$HOME/.local"
+```
+
+Install with a package staging directory:
+
+```sh
 make install PREFIX=/usr DESTDIR="$pkgdir"
 ```
 
-## Usage
+Remove the installed executable:
+
+```sh
+make uninstall
+```
+
+### Quick Start
+
+Search from the command line:
 
 ```sh
 walldown nature
-walldown -n 4 -s views --ratios 16x9 "cyberpunk city"
+```
+
+Or run without a query to open the terminal prompt:
+
+```sh
+walldown
+```
+
+Other examples:
+
+```sh
+# Select four result pages and sort by views
+walldown -n 4 -s views "cyberpunk city"
+
+# Use sketchy results with a Wallhaven API key
 walldown --purity 110 -k "$WALLHAVEN_API_KEY" "sci-fi"
-walldown                 # prompts "Search Wallhaven:" in the terminal
+
+# Filter by a specific resolution and aspect ratio
+walldown --atleast 2560x1440 --ratios 16x9 "mountains"
 ```
 
-In the picker: type to filter, arrow keys move the highlight and update the
-preview, `Tab` to select multiple results, `Enter` to download the selected
-wallpapers, `Esc` to cancel. When `chafa` is installed, a preview pane on the
-right renders the highlighted thumbnail. In kitty and Ghostty the image is
-drawn with the terminal's native graphics protocol (sharp, full-color); in
-other terminals it falls back to chafa's truecolor symbol rendering. Without
-`chafa` the picker still works, just without the preview pane.
+In the picker:
 
-Previews are only shown while picking; the full-size images are downloaded
-after you press `Enter`.
+| Key | Action |
+| --- | --- |
+| Type | Filter results |
+| Arrow keys | Move the highlight and update the preview |
+| `Tab` | Select or deselect an item |
+| `Enter` | Download selected wallpapers |
+| `Esc` | Cancel |
 
-Wallpapers are saved to `$XDG_DATA_HOME/walldown` (usually
-`~/.local/share/walldown`) by default.
+Previews are shown only in the picker. Full-resolution images are downloaded after pressing `Enter`.
 
-### Options
+### Download Location
 
+Wallpapers are saved to:
+
+```text
+$XDG_DATA_HOME/walldown
 ```
--n, --pages N          number of result pages to fetch (default: 2, max: 20)
--d, --dir DIR          download directory (default: $XDG_DATA_HOME/walldown)
--k, --api-key KEY      wallhaven API key (prefer config or env; visible in process args)
+
+If `XDG_DATA_HOME` is not set, the default is:
+
+```text
+~/.local/share/walldown
+```
+
+Use `--dir` or `WALLDOWN_DIR` to choose another location.
+
+### Command-Line Options
+
+```text
+-n, --pages N          Number of result pages (default: 2, max: 20)
+-d, --dir DIR          Download directory
+-k, --api-key KEY      Wallhaven API key
 -s, --sorting S        relevance|random|date_added|views|favorites|toplist
 -o, --order O          desc|asc
--p, --purity BITS      purity bitmask, 3 chars of 0/1 (default: 100)
--c, --categories BITS  category bitmask, 3 chars of 0/1 (default: 111)
-    --atleast RES      minimum resolution, WxH (default: 1920x1080)
-    --resolutions LIST comma-separated exact resolutions (WxH,WxH,...)
-    --ratios LIST      comma-separated aspect ratios (16x9,16x10,...)
-    --colors HEX       wallhaven color filter (e.g. 660000)
-    --thumb-quality Q  large|original|small (default: large)
-    --config FILE      config file (default: ~/.config/walldownrc)
--h, --help             show help
--V, --version          show version
+-p, --purity BITS      Purity bitmask: sfw/sketchy/nsfw
+-c, --categories BITS  Category bitmask: general/anime/people
+    --atleast RES      Minimum resolution, for example 1920x1080
+    --resolutions LIST Exact resolutions, comma-separated
+    --ratios LIST      Aspect ratios, comma-separated
+    --colors HEX       Wallhaven color filters, comma-separated
+    --thumb-quality Q  large|original|small
+    --config FILE      Configuration file
+-h, --help             Show help
+-V, --version          Show version
 ```
 
-Purity/category bits follow wallhaven's order — categories: general, anime,
-people; purity: sfw, sketchy, nsfw (e.g. `110` allows sketchy results, which
-may require an API key).
+The category and purity values are three-character bitmasks in Wallhaven order:
 
-## Configuration
+| Setting | Order |
+| --- | --- |
+| Categories | `general, anime, people` |
+| Purity | `sfw, sketchy, nsfw` |
 
-walldown sources `$WALLDOWN_CONFIG` if set, otherwise
-`${XDG_CONFIG_HOME:-$HOME/.config}/walldownrc`. Precedence from lowest to
-highest: built-in defaults, config file, environment variables, CLI flags.
+For example, `--categories 101` enables general and people but disables anime. `--purity 110` enables SFW and sketchy content. NSFW or sketchy content may require a valid API key.
+
+### Configuration
+
+The default configuration file is:
+
+```text
+$XDG_CONFIG_HOME/walldownrc
+```
+
+If `XDG_CONFIG_HOME` is not set, the default is `~/.config/walldownrc`.
+
+Set `WALLDOWN_CONFIG` to use a different file:
+
+```sh
+export WALLDOWN_CONFIG="$HOME/.config/walldown/walldownrc"
+```
+
+Example configuration:
 
 ```sh
 # ~/.config/walldownrc
+
 WALLDOWN_DIR="$HOME/Pictures/wallhaven"
 WALLDOWN_PAGES=3
 WALLDOWN_SORTING=toplist
 WALLDOWN_ORDER=desc
 WALLDOWN_ATLEAST=1920x1080
-WALLDOWN_RESOLUTIONS=""          # e.g. "1920x1080,2560x1440"
+WALLDOWN_RESOLUTIONS=""           # 1920x1080,2560x1440
 WALLDOWN_RATIOS="16x9"
 WALLDOWN_COLORS=""
 WALLDOWN_CATEGORIES="111"
 WALLDOWN_PURITY="100"
 WALLDOWN_API_KEY=""
-WALLDOWN_THUMB_QUALITY="large"   # large | original | small
+WALLDOWN_THUMB_QUALITY="large"
 WALLDOWN_CACHE_DIR="$HOME/.cache/walldown"
 ```
 
-Every variable can also be set in the environment or overridden by flags.
-Prefer the config file or `WALLDOWN_API_KEY` for the API key: passing
-`-k/--api-key` exposes it in shell history and process arguments.
+Configuration precedence, from lowest to highest:
 
-## Exit codes
+1. Built-in defaults
+2. Configuration file
+3. Environment variables
+4. Command-line flags
 
-- `0` — success, user cancel (`Esc` or empty query), or no results.
-- `1` — usage/validation/dependency/network error, or at least one selected
-  download failed (partial failures still save the successful files).
+For example:
 
-## Tests
+```sh
+export WALLDOWN_SORTING=views
+walldown -s toplist nature
+```
+
+The final sorting value is `toplist`.
+
+### API Key Security
+
+For API use, prefer `WALLDOWN_API_KEY` or the configuration file:
+
+```sh
+export WALLDOWN_API_KEY="your-api-key"
+walldown "nature"
+```
+
+The key is sent to `curl` through stdin. It is not added to the `curl` argument list or shown in `ps`.
+
+Using `-k/--api-key` is supported, but the key may appear in shell history and process arguments.
+
+### Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success, cancellation, empty search, or no results |
+| `1` | Invalid options, missing dependencies, network/API error, or download failure |
+
+Partial download failures exit with code `1`, but successfully downloaded files are still preserved.
+
+### Testing
+
+Run the offline test suite:
 
 ```sh
 make test
 ```
 
-The suite is offline: it runs walldown against stub `curl`, `fzf`, `chafa`,
-and `notify-send` tools with JSON fixtures.
+The suite uses stub `curl`, `fzf`, `chafa`, and `notify-send` tools with local JSON fixtures.
+
+### License
+
+This project is licensed under the [MIT License](LICENSE).
+
+---
+
+## Bahasa Indonesia
+
+### Gambaran Umum
+
+Cari, pratinjau, dan unduh wallpaper tanpa meninggalkan terminal:
+
+- Pemilih interaktif berbasis `fzf`
+- Pratinjau thumbnail berbasis `chafa`
+- Dukungan protokol gambar native Kitty/Ghostty
+- Pemilihan banyak hasil dan unduhan paralel
+- Konfigurasi lewat file, variabel lingkungan, atau opsi CLI
+- Otomatis melewati file yang sudah ada
+- Unduhan aman melalui file `.part` dengan pembersihan otomatis
+- Mendukung Wayland, X11, sesi SSH, dan TTY
+
+### Kebutuhan
+
+#### Wajib
+
+| Alat | Fungsi |
+| --- | --- |
+| `curl` | API Wallhaven dan unduhan file |
+| `jq` | Mengolah respons JSON |
+| `fzf` | Pemilih hasil interaktif |
+
+#### Opsional
+
+| Alat | Fungsi |
+| --- | --- |
+| `chafa` | Menampilkan pratinjau thumbnail |
+| `notify-send` | Menampilkan notifikasi desktop |
+
+### Pemasangan
+
+Pasang secara global:
+
+```sh
+make install
+```
+
+Perintah tersebut memasang `walldown` ke `/usr/local/bin/walldown`.
+
+Pasang untuk pengguna saat ini:
+
+```sh
+make install PREFIX="$HOME/.local"
+```
+
+Pasang ke direktori staging untuk paket:
+
+```sh
+make install PREFIX=/usr DESTDIR="$pkgdir"
+```
+
+Hapus executable yang sudah dipasang:
+
+```sh
+make uninstall
+```
+
+### Mulai Cepat
+
+Cari wallpaper dari baris perintah:
+
+```sh
+walldown nature
+```
+
+Atau jalankan tanpa kata kunci untuk membuka prompt terminal:
+
+```sh
+walldown
+```
+
+Contoh lainnya:
+
+```sh
+# Ambil empat halaman hasil dan urutkan berdasarkan jumlah views
+walldown -n 4 -s views "cyberpunk city"
+
+# Gunakan konten sketchy dengan API key Wallhaven
+walldown --purity 110 -k "$WALLHAVEN_API_KEY" "sci-fi"
+
+# Saring berdasarkan resolusi dan rasio aspek tertentu
+walldown --atleast 2560x1440 --ratios 16x9 "mountains"
+```
+
+Di pemilih:
+
+| Tombol | Aksi |
+| --- | --- |
+| Ketik | Memfilter hasil |
+| Tombol panah | Memindahkan hasil yang dipilih dan memperbarui pratinjau |
+| `Tab` | Memilih atau membatalkan pilihan |
+| `Enter` | Mengunduh wallpaper yang dipilih |
+| `Esc` | Membatalkan |
+
+Pratinjau hanya ditampilkan saat memilih. Gambar resolusi penuh baru diunduh setelah menekan `Enter`.
+
+### Lokasi Unduhan
+
+Wallpaper disimpan ke:
+
+```text
+$XDG_DATA_HOME/walldown
+```
+
+Jika `XDG_DATA_HOME` tidak disetel, lokasi bawaan adalah:
+
+```text
+~/.local/share/walldown
+```
+
+Gunakan `--dir` atau `WALLDOWN_DIR` untuk memakai lokasi lain.
+
+### Opsi Baris Perintah
+
+```text
+-n, --pages N          Jumlah halaman hasil (bawaan: 2, maksimum: 20)
+-d, --dir DIR          Direktori unduhan
+-k, --api-key KEY      API key Wallhaven
+-s, --sorting S        relevance|random|date_added|views|favorites|toplist
+-o, --order O          desc|asc
+-p, --purity BITS      Bitmask purity: sfw/sketchy/nsfw
+-c, --categories BITS  Bitmask kategori: general/anime/people
+    --atleast RES      Resolusi minimum, contoh 1920x1080
+    --resolutions LIST Resolusi tepat, dipisahkan koma
+    --ratios LIST      Rasio aspek, dipisahkan koma
+    --colors HEX       Filter warna Wallhaven, dipisahkan koma
+    --thumb-quality Q  large|original|small
+    --config FILE      File konfigurasi
+-h, --help             Menampilkan bantuan
+-V, --version          Menampilkan versi
+```
+
+Nilai kategori dan purity adalah bitmask tiga karakter sesuai urutan Wallhaven:
+
+| Pengaturan | Urutan |
+| --- | --- |
+| Categories | `general, anime, people` |
+| Purity | `sfw, sketchy, nsfw` |
+
+Contoh: `--categories 101` mengaktifkan general dan people tetapi menonaktifkan anime. `--purity 110` mengaktifkan konten SFW dan sketchy. Konten NSFW atau sketchy mungkin memerlukan API key yang valid.
+
+### Konfigurasi
+
+File konfigurasi bawaan adalah:
+
+```text
+$XDG_CONFIG_HOME/walldownrc
+```
+
+Jika `XDG_CONFIG_HOME` tidak disetel, lokasi bawaan adalah `~/.config/walldownrc`.
+
+Setel `WALLDOWN_CONFIG` untuk memakai file lain:
+
+```sh
+export WALLDOWN_CONFIG="$HOME/.config/walldown/walldownrc"
+```
+
+Contoh konfigurasi:
+
+```sh
+# ~/.config/walldownrc
+
+WALLDOWN_DIR="$HOME/Pictures/wallhaven"
+WALLDOWN_PAGES=3
+WALLDOWN_SORTING=toplist
+WALLDOWN_ORDER=desc
+WALLDOWN_ATLEAST=1920x1080
+WALLDOWN_RESOLUTIONS=""           # 1920x1080,2560x1440
+WALLDOWN_RATIOS="16x9"
+WALLDOWN_COLORS=""
+WALLDOWN_CATEGORIES="111"
+WALLDOWN_PURITY="100"
+WALLDOWN_API_KEY=""
+WALLDOWN_THUMB_QUALITY="large"
+WALLDOWN_CACHE_DIR="$HOME/.cache/walldown"
+```
+
+Urutan prioritas konfigurasi, dari terendah ke tertinggi:
+
+1. Nilai bawaan
+2. File konfigurasi
+3. Variabel lingkungan
+4. Opsi baris perintah
+
+Contoh:
+
+```sh
+export WALLDOWN_SORTING=views
+walldown -s toplist nature
+```
+
+Nilai sorting akhir adalah `toplist`.
+
+### Keamanan API Key
+
+Untuk penggunaan API, lebih baik memakai `WALLDOWN_API_KEY` atau file konfigurasi:
+
+```sh
+export WALLDOWN_API_KEY="your-api-key"
+walldown "nature"
+```
+
+API key dikirim ke `curl` melalui stdin. API key tidak ditambahkan ke argumen `curl` atau ditampilkan lewat `ps`.
+
+Opsi `-k/--api-key` tetap tersedia, tetapi API key dapat terlihat di riwayat shell atau argumen proses.
+
+### Kode Keluar
+
+| Kode | Arti |
+| --- | --- |
+| `0` | Berhasil, dibatalkan, pencarian kosong, atau tidak ada hasil |
+| `1` | Opsi tidak valid, dependensi hilang, error jaringan/API, atau unduhan gagal |
+
+Jika ada kegagalan sebagian saat mengunduh, kode keluar menjadi `1`, tetapi file yang berhasil tetap disimpan.
+
+### Pengujian
+
+Jalankan rangkaian pengujian offline:
+
+```sh
+make test
+```
+
+Pengujian memakai stub `curl`, `fzf`, `chafa`, dan `notify-send` bersama fixture JSON lokal.
+
+### Lisensi
+
+Proyek ini dilisensikan di bawah [Lisensi MIT](LICENSE).
