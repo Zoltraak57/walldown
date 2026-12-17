@@ -438,7 +438,7 @@ test_prompt_query() {
 	export STUB_FZF_SELECT
 	run_bin_input cats
 	assert_status 0
-	assert_contains "$ERR" "search wallhaven:"
+	assert_contains "$ERR" "Search Wallhaven:"
 	assert_not_contains "$(cat "$STUB_DIR/fzf.log")" "--print-query"
 	assert_contains "$(curl_cfg)" 'data-urlencode = "q=cats"'
 }
@@ -446,7 +446,7 @@ test_prompt_query() {
 test_prompt_empty_cancel() {
 	run_bin
 	assert_status 0
-	assert_contains "$ERR" "search wallhaven:"
+	assert_contains "$ERR" "Search Wallhaven:"
 	assert_not_exists "$STUB_DIR/curl.log"
 }
 

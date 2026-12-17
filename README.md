@@ -42,7 +42,7 @@ make install PREFIX=/usr DESTDIR="$pkgdir"
 walldown nature
 walldown -n 4 -s views --ratios 16x9 "cyberpunk city"
 walldown --purity 110 -k "$WALLHAVEN_API_KEY" "sci-fi"
-walldown                 # prompts "search wallhaven:" in the terminal
+walldown                 # prompts "Search Wallhaven:" in the terminal
 ```
 
 In the picker: type to filter, arrow keys move the highlight and update the
