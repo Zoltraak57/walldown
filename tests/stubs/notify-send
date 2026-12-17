@@ -1,0 +1,4 @@
+#!/bin/sh
+STUB_DIR=${STUB_DIR:?STUB_DIR not set}
+printf '%s\n' "$*" >> "$STUB_DIR/notify.log"
+exit 0

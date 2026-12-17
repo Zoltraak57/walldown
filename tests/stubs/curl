@@ -1,0 +1,5 @@
+#!/bin/sh
+STUB_DIR=${STUB_DIR:?STUB_DIR not set}
+printf '%s\n' "$*" >> "$STUB_DIR/curl.log"
+cat > /dev/null
+exit 0

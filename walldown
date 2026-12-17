@@ -1,0 +1,265 @@
+#!/bin/sh
+# walldown — search and download wallpapers from wallhaven.cc
+set -u
+
+VERSION="0.1.0"
+API_URL="https://wallhaven.cc/api/v1/search"
+
+info() {
+	printf '%s\n' "$1" >&2
+	if command -v notify-send >/dev/null 2>&1; then
+		notify-send walldown "$1" >/dev/null 2>&1 || true
+	fi
+}
+
+die() {
+	printf 'walldown: %s\n' "$1" >&2
+	exit 1
+}
+
+version() {
+	printf 'walldown %s\n' "$VERSION"
+}
+
+usage() {
+	cat <<EOF
+Usage: walldown [options] [query words...]
+
+Search wallhaven.cc, preview results in fzf, and download selected wallpapers.
+
+Options:
+  -n, --pages N          number of result pages to fetch (default: 2, max: 20)
+  -d, --dir DIR          download directory (default: \$XDG_DATA_HOME/walldown)
+  -k, --api-key KEY      wallhaven API key (prefer config or env; visible in process args)
+  -s, --sorting S        relevance|random|date_added|views|favorites|toplist
+  -o, --order O          desc|asc
+  -p, --purity BITS      purity bitmask, 3 chars of 0/1 (default: 100)
+  -c, --categories BITS  category bitmask, 3 chars of 0/1 (default: 111)
+      --atleast RES      minimum resolution, WxH (default: 1920x1080)
+      --resolutions LIST comma-separated exact resolutions (WxH,WxH,...)
+      --ratios LIST      comma-separated aspect ratios (16x9,16x10,...)
+      --colors HEX       wallhaven color filter (e.g. 660000)
+      --thumb-quality Q  large|original|small (default: large)
+      --config FILE      config file (default: $WALLDOWN_CONFIG)
+  -h, --help             show this help
+  -V, --version          show version
+
+Config file variables: WALLDOWN_DIR, WALLDOWN_PAGES, WALLDOWN_SORTING,
+WALLDOWN_ORDER, WALLDOWN_ATLEAST, WALLDOWN_RESOLUTIONS, WALLDOWN_RATIOS,
+WALLDOWN_COLORS, WALLDOWN_CATEGORIES, WALLDOWN_PURITY, WALLDOWN_API_KEY,
+WALLDOWN_THUMB_QUALITY, WALLDOWN_CACHE_DIR.
+EOF
+}
+
+load_defaults() {
+	: "${WALLDOWN_CONFIG:=${XDG_CONFIG_HOME:-$HOME/.config}/walldownrc}"
+	: "${WALLDOWN_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/walldown}"
+	: "${WALLDOWN_PAGES:=2}"
+	: "${WALLDOWN_SORTING:=relevance}"
+	: "${WALLDOWN_ORDER:=desc}"
+	: "${WALLDOWN_ATLEAST:=1920x1080}"
+	: "${WALLDOWN_RESOLUTIONS:=}"
+	: "${WALLDOWN_RATIOS:=}"
+	: "${WALLDOWN_COLORS:=}"
+	: "${WALLDOWN_CATEGORIES:=111}"
+	: "${WALLDOWN_PURITY:=100}"
+	: "${WALLDOWN_API_KEY:=}"
+	: "${WALLDOWN_THUMB_QUALITY:=large}"
+	: "${WALLDOWN_CACHE_DIR:=${XDG_CACHE_HOME:-$HOME/.cache}/walldown}"
+}
+
+load_config() {
+	if [ -r "$WALLDOWN_CONFIG" ]; then
+		# shellcheck disable=SC1090
+		. "$WALLDOWN_CONFIG"
+	fi
+}
+
+parse_args() {
+	SHOW_HELP=0
+	SHOW_VERSION=0
+	QUERY=""
+	while [ $# -gt 0 ]; do
+		arg=$1
+		has_val=0
+		val=""
+		case $arg in
+		--*=*)
+			opt=${arg%%=*}
+			val=${arg#*=}
+			has_val=1
+			;;
+		*)
+			opt=$arg
+			;;
+		esac
+		case $opt in
+		--)
+			shift
+			while [ $# -gt 0 ]; do
+				QUERY="${QUERY:+$QUERY }$1"
+				shift
+			done
+			return 0
+			;;
+		-h | --help)
+			SHOW_HELP=1
+			shift
+			;;
+		-V | --version)
+			SHOW_VERSION=1
+			shift
+			;;
+		-n | --pages | -d | --dir | -k | --api-key | -s | --sorting | \
+			-o | --order | -p | --purity | -c | --categories | \
+			--atleast | --resolutions | --ratios | --colors | \
+			--thumb-quality | --config)
+			if [ "$has_val" -eq 0 ]; then
+				[ $# -ge 2 ] || die "option requires a value: $opt"
+				val=$2
+				shift
+			fi
+			case $opt in
+			-n | --pages) WALLDOWN_PAGES=$val ;;
+			-d | --dir) WALLDOWN_DIR=$val ;;
+			-k | --api-key) WALLDOWN_API_KEY=$val ;;
+			-s | --sorting) WALLDOWN_SORTING=$val ;;
+			-o | --order) WALLDOWN_ORDER=$val ;;
+			-p | --purity) WALLDOWN_PURITY=$val ;;
+			-c | --categories) WALLDOWN_CATEGORIES=$val ;;
+			--atleast) WALLDOWN_ATLEAST=$val ;;
+			--resolutions) WALLDOWN_RESOLUTIONS=$val ;;
+			--ratios) WALLDOWN_RATIOS=$val ;;
+			--colors) WALLDOWN_COLORS=$val ;;
+			--thumb-quality) WALLDOWN_THUMB_QUALITY=$val ;;
+			--config) WALLDOWN_CONFIG=$val ;;
+			esac
+			shift
+			;;
+		-*)
+			die "unknown option: $arg"
+			;;
+		*)
+			QUERY="${QUERY:+$QUERY }$arg"
+			shift
+			;;
+		esac
+	done
+}
+
+valid_number() {
+	case $1 in
+	'' | *[!0-9]*) return 1 ;;
+	esac
+	return 0
+}
+
+valid_dimension() {
+	case $1 in
+	*x*) ;;
+	*) return 1 ;;
+	esac
+	width=${1%%x*}
+	height=${1#*x}
+	valid_number "$width" || return 1
+	valid_number "$height" || return 1
+	[ "$width" -gt 0 ] && [ "$height" -gt 0 ]
+}
+
+valid_dim_list() {
+	rest=$1
+	while [ -n "$rest" ]; do
+		item=${rest%%,*}
+		case $rest in
+		*,*) rest=${rest#*,} ;;
+		*) rest="" ;;
+		esac
+		valid_dimension "$item" || return 1
+	done
+	return 0
+}
+
+valid_color_list() {
+	rest=$1
+	while [ -n "$rest" ]; do
+		item=${rest%%,*}
+		case $rest in
+		*,*) rest=${rest#*,} ;;
+		*) rest="" ;;
+		esac
+		case $item in
+		'' | *[!0-9a-fA-F]*) return 1 ;;
+		esac
+		[ "${#item}" -ge 3 ] && [ "${#item}" -le 6 ] || return 1
+	done
+	return 0
+}
+
+validate_config() {
+	valid_number "$WALLDOWN_PAGES" || die "invalid --pages: $WALLDOWN_PAGES (must be an integer 1-20)"
+	[ "$WALLDOWN_PAGES" -ge 1 ] && [ "$WALLDOWN_PAGES" -le 20 ] ||
+		die "invalid --pages: $WALLDOWN_PAGES (must be an integer 1-20)"
+	case $WALLDOWN_SORTING in
+	relevance | random | date_added | views | favorites | toplist) ;;
+	*) die "invalid --sorting: $WALLDOWN_SORTING" ;;
+	esac
+	case $WALLDOWN_ORDER in
+	desc | asc) ;;
+	*) die "invalid --order: $WALLDOWN_ORDER" ;;
+	esac
+	case $WALLDOWN_THUMB_QUALITY in
+	large | original | small) ;;
+	*) die "invalid --thumb-quality: $WALLDOWN_THUMB_QUALITY" ;;
+	esac
+	case $WALLDOWN_CATEGORIES in
+	[01][01][01]) ;;
+	*) die "invalid --categories: $WALLDOWN_CATEGORIES (3 characters of 0/1)" ;;
+	esac
+	case $WALLDOWN_PURITY in
+	[01][01][01]) ;;
+	*) die "invalid --purity: $WALLDOWN_PURITY (3 characters of 0/1)" ;;
+	esac
+	valid_dimension "$WALLDOWN_ATLEAST" || die "invalid --atleast: $WALLDOWN_ATLEAST (expected WxH)"
+	if [ -n "$WALLDOWN_RESOLUTIONS" ]; then
+		valid_dim_list "$WALLDOWN_RESOLUTIONS" || die "invalid --resolutions: $WALLDOWN_RESOLUTIONS"
+	fi
+	if [ -n "$WALLDOWN_RATIOS" ]; then
+		valid_dim_list "$WALLDOWN_RATIOS" || die "invalid --ratios: $WALLDOWN_RATIOS"
+	fi
+	if [ -n "$WALLDOWN_COLORS" ]; then
+		valid_color_list "$WALLDOWN_COLORS" || die "invalid --colors: $WALLDOWN_COLORS"
+	fi
+}
+
+require_deps() {
+	for dep in curl jq fzf; do
+		command -v "$dep" >/dev/null 2>&1 || die "missing dependency: $dep (install it and try again)"
+	done
+	if command -v chafa >/dev/null 2>&1; then
+		HAVE_CHAFA=1
+	else
+		HAVE_CHAFA=0
+	fi
+}
+
+main() {
+	SHOW_HELP=0
+	SHOW_VERSION=0
+	QUERY=""
+	load_defaults
+	load_config
+	parse_args "$@"
+	if [ "$SHOW_HELP" -eq 1 ]; then
+		usage
+		exit 0
+	fi
+	if [ "$SHOW_VERSION" -eq 1 ]; then
+		version
+		exit 0
+	fi
+	validate_config
+	require_deps
+	die "not implemented"
+}
+
+main "$@"
