@@ -426,6 +426,50 @@ select_results() {
 	fi
 }
 
+download_one() {
+	__filename=$1
+	__url=$2
+	__target="$WALLDOWN_DIR/$__filename"
+	__part="$__target.part"
+	if curl -fsS --retry 2 --connect-timeout 20 -o "$__part" "$__url" >/dev/null 2>&1 &&
+		[ -s "$__part" ]; then
+		mv -f "$__part" "$__target"
+		printf 'ok\t%s\n' "$__filename" >> "$RUNDIR/dl_status.tsv"
+	else
+		rm -f "$__part"
+		printf 'fail\t%s\n' "$__filename" >> "$RUNDIR/dl_status.tsv"
+	fi
+}
+
+download_selected() {
+	__selected_file=$1
+	__table=$(printf '\t')
+	mkdir -p "$WALLDOWN_DIR" || die "cannot create download directory: $WALLDOWN_DIR"
+	: > "$RUNDIR/dl_status.tsv"
+	__running=0
+	while IFS="$__table" read -r __id __res __cat __pur __size __thumb __thumburl __path; do
+		[ -n "$__path" ] || continue
+		__filename=${__path##*/}
+		if [ -s "$WALLDOWN_DIR/$__filename" ]; then
+			printf 'skip\t%s\n' "$__filename" >> "$RUNDIR/dl_status.tsv"
+			continue
+		fi
+		download_one "$__filename" "$__path" < /dev/null &
+		__running=$((__running + 1))
+		if [ "$__running" -ge 4 ]; then
+			wait
+			__running=0
+		fi
+	done < "$__selected_file"
+	wait
+	__ok=$(awk -F '\t' '$1 == "ok" { n++ } END { print n + 0 }' "$RUNDIR/dl_status.tsv")
+	__skip=$(awk -F '\t' '$1 == "skip" { n++ } END { print n + 0 }' "$RUNDIR/dl_status.tsv")
+	__fail=$(awk -F '\t' '$1 == "fail" { n++ } END { print n + 0 }' "$RUNDIR/dl_status.tsv")
+	info "Downloaded: $__ok  Skipped: $__skip  Failed: $__fail"
+	info "Saved to: $WALLDOWN_DIR"
+	[ "$__fail" -eq 0 ]
+}
+
 main() {
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
@@ -464,10 +508,11 @@ main() {
 	fi
 	download_thumbs
 	__selected=$(select_results)
-	if [ -n "$__selected" ]; then
-		__ids=$(printf '%s\n' "$__selected" | awk -F '\t' '{printf "%s%s", sep, $1; sep=", "}')
-		info "Selected: $__ids"
+	if [ -z "$__selected" ]; then
+		exit 0
 	fi
+	printf '%s\n' "$__selected" > "$RUNDIR/selected.tsv"
+	download_selected "$RUNDIR/selected.tsv"
 }
 
 main "$@"

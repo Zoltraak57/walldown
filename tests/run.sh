@@ -422,6 +422,138 @@ test_space_in_home() {
 }
 
 # ---------------------------------------------------------------------------
+# Task 4: downloads
+# ---------------------------------------------------------------------------
+
+assert_no_part_files() {
+	for p in "$1"/*.part; do
+		if [ -e "$p" ]; then
+			fail "unexpected leftover part file: $p"
+		fi
+	done
+	return 0
+}
+
+assert_no_rundirs() {
+	for d in "$XDG_CACHE_HOME/walldown"/run.*; do
+		if [ -e "$d" ]; then
+			fail "leftover run dir: $d"
+		fi
+	done
+	return 0
+}
+
+test_download_selected() {
+	use_fixture_page 1 page1.json
+	STUB_FZF_SELECT=zxqkdy,abc123
+	export STUB_FZF_SELECT
+	run_bin -n 1 cats
+	assert_status 0
+	dir="$XDG_DATA_HOME/walldown"
+	assert_exists "$dir/wallhaven-zxqkdy.jpg"
+	assert_exists "$dir/wallhaven-abc123.png"
+	assert_contains "$(cat "$dir/wallhaven-zxqkdy.jpg")" "https://w.wallhaven.cc/full/zx/wallhaven-zxqkdy.jpg"
+	assert_contains "$ERR" "Downloaded: 2"
+	log=$(cat "$STUB_DIR/curl.log")
+	case $log in
+	*"-o "*"/wallhaven-zxqkdy.jpg.part https://w.wallhaven.cc/full/zx/wallhaven-zxqkdy.jpg"*) ;;
+	*) fail "wallpaper download did not use .part target: $log" ;;
+	esac
+	assert_no_part_files "$dir"
+}
+
+test_skip_existing() {
+	use_fixture_page 1 page1.json
+	dir="$XDG_DATA_HOME/walldown"
+	mkdir -p "$dir"
+	printf 'old\n' > "$dir/wallhaven-zxqkdy.jpg"
+	STUB_FZF_SELECT=zxqkdy
+	export STUB_FZF_SELECT
+	run_bin -n 1 cats
+	assert_status 0
+	assert_eq "$(cat "$dir/wallhaven-zxqkdy.jpg")" "old"
+	assert_not_contains "$(cat "$STUB_DIR/curl.log")" "w.wallhaven.cc/full/zx"
+	assert_contains "$ERR" "Skipped: 1"
+}
+
+test_zero_byte_redownload() {
+	use_fixture_page 1 page1.json
+	dir="$XDG_DATA_HOME/walldown"
+	mkdir -p "$dir"
+	: > "$dir/wallhaven-zxqkdy.jpg"
+	STUB_FZF_SELECT=zxqkdy
+	export STUB_FZF_SELECT
+	run_bin -n 1 cats
+	assert_status 0
+	[ -s "$dir/wallhaven-zxqkdy.jpg" ] || fail "zero-byte file was not re-downloaded"
+	assert_contains "$ERR" "Downloaded: 1"
+}
+
+test_stale_part_ignored() {
+	use_fixture_page 1 page1.json
+	dir="$XDG_DATA_HOME/walldown"
+	mkdir -p "$dir"
+	printf 'stale partial\n' > "$dir/wallhaven-zxqkdy.jpg.part"
+	STUB_FZF_SELECT=zxqkdy
+	export STUB_FZF_SELECT
+	run_bin -n 1 cats
+	assert_status 0
+	assert_exists "$dir/wallhaven-zxqkdy.jpg"
+	assert_not_contains "$(cat "$dir/wallhaven-zxqkdy.jpg")" "stale"
+	assert_no_part_files "$dir"
+}
+
+test_partial_failure() {
+	use_fixture_page 1 page1.json
+	STUB_FZF_SELECT=zxqkdy,abc123
+	STUB_FAIL_URL='*wallhaven-zxqkdy*'
+	export STUB_FZF_SELECT STUB_FAIL_URL
+	run_bin -n 1 cats
+	assert_status 1
+	dir="$XDG_DATA_HOME/walldown"
+	assert_exists "$dir/wallhaven-abc123.png"
+	assert_not_exists "$dir/wallhaven-zxqkdy.jpg"
+	assert_no_part_files "$dir"
+	assert_contains "$ERR" "Failed: 1"
+	assert_contains "$ERR" "Downloaded: 1"
+}
+
+test_custom_dir_spaces() {
+	use_fixture_page 1 page1.json
+	STUB_FZF_SELECT=zxqkdy
+	export STUB_FZF_SELECT
+	target="$SANDBOX/dir with space"
+	run_bin -n 1 --dir "$target" cats
+	assert_status 0
+	assert_exists "$target/wallhaven-zxqkdy.jpg"
+}
+
+test_rundir_cleaned() {
+	use_fixture_page 1 page1.json
+	STUB_FZF_SELECT=zxqkdy
+	export STUB_FZF_SELECT
+	run_bin -n 1 cats
+	assert_status 0
+	assert_no_rundirs
+
+	STUB_FAIL_URL='*w.wallhaven.cc*'
+	STUB_FZF_SELECT=abc123
+	export STUB_FAIL_URL STUB_FZF_SELECT
+	run_bin -n 1 cats
+	assert_status 1
+	assert_no_rundirs
+}
+
+test_default_dir() {
+	use_fixture_page 1 page1.json
+	STUB_FZF_SELECT=abc123
+	export STUB_FZF_SELECT
+	run_bin -n 1 cats
+	assert_status 0
+	assert_exists "$XDG_DATA_HOME/walldown/wallhaven-abc123.png"
+}
+
+# ---------------------------------------------------------------------------
 
 for t in test_help test_version test_unknown_opt test_missing_opt_value \
 	test_invalid_values test_missing_dep \
@@ -431,7 +563,10 @@ for t in test_help test_version test_unknown_opt test_missing_opt_value \
 	test_api_error test_auth_hint test_no_results test_fzf_rows test_fzf_cancel \
 	test_thumbs_downloaded test_thumb_failure_soft test_preview_with_chafa \
 	test_preview_without_chafa test_prompt_query test_prompt_empty_cancel \
-	test_space_in_home; do
+	test_space_in_home \
+	test_download_selected test_skip_existing test_zero_byte_redownload \
+	test_stale_part_ignored test_partial_failure test_custom_dir_spaces \
+	test_rundir_cleaned test_default_dir; do
 	run_test "$t"
 done
 
