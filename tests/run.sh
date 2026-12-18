@@ -30,7 +30,8 @@ setup_sandbox() {
 		WALLDOWN_COLORS WALLDOWN_CATEGORIES WALLDOWN_PURITY \
 		WALLDOWN_API_KEY WALLDOWN_THUMB_QUALITY WALLDOWN_CACHE_DIR \
 		WALLDOWN_CONFIG STUB_HTTP_CODE STUB_FZF_SELECT STUB_FZF_QUERY \
-		STUB_FAIL_URL KITTY_WINDOW_ID GHOSTTY_RESOURCES_DIR TERM_PROGRAM
+		STUB_FAIL_URL KITTY_WINDOW_ID GHOSTTY_RESOURCES_DIR TERM_PROGRAM \
+		PREFIX BINDIR DESTDIR WALLDOWN_INSTALL_DIR WALLDOWN_URL
 	TERM=xterm-256color
 	export TERM
 	export PATH="$ROOT/tests/stubs:$ORIG_PATH"
@@ -642,6 +643,59 @@ test_make_install() {
 	assert_not_exists "$bin"
 }
 
+run_install_sh() {
+	OUT=$(sh -s < "$ROOT/install.sh" 2>"$SANDBOX/install.err")
+	STATUS=$?
+	ERR=$(/bin/cat "$SANDBOX/install.err" 2>/dev/null || true)
+}
+
+test_install_script_default() {
+	PATH="$ORIG_PATH"
+	WALLDOWN_URL="file://$ROOT/walldown"
+	export PATH WALLDOWN_URL
+	run_install_sh
+	assert_status 0
+	bin="$HOME/.local/bin/walldown"
+	assert_exists "$bin"
+	[ -x "$bin" ] || fail "installed walldown is not executable"
+	cmp -s "$bin" "$ROOT/walldown" || fail "installed file differs from source"
+	assert_contains "$ERR" "$bin"
+}
+
+test_install_script_custom_dir() {
+	PATH="$ORIG_PATH"
+	WALLDOWN_URL="file://$ROOT/walldown"
+	WALLDOWN_INSTALL_DIR="$SANDBOX/bin with space"
+	export PATH WALLDOWN_URL WALLDOWN_INSTALL_DIR
+	run_install_sh
+	assert_status 0
+	bin="$WALLDOWN_INSTALL_DIR/walldown"
+	assert_exists "$bin"
+	[ -x "$bin" ] || fail "installed walldown is not executable"
+}
+
+test_install_script_prefix() {
+	PATH="$ORIG_PATH"
+	WALLDOWN_URL="file://$ROOT/walldown"
+	PREFIX="$SANDBOX/prefix"
+	export PATH WALLDOWN_URL PREFIX
+	run_install_sh
+	assert_status 0
+	bin="$PREFIX/bin/walldown"
+	assert_exists "$bin"
+	[ -x "$bin" ] || fail "installed walldown is not executable"
+}
+
+test_install_script_failure() {
+	PATH="$ORIG_PATH"
+	WALLDOWN_URL="file://$SANDBOX/missing-walldown"
+	export PATH WALLDOWN_URL
+	run_install_sh
+	assert_status 1
+	assert_not_exists "$HOME/.local/bin/walldown"
+	assert_contains "$ERR" "failed to download"
+}
+
 # ---------------------------------------------------------------------------
 
 for t in test_help test_version test_unknown_opt test_missing_opt_value \
@@ -657,7 +711,9 @@ for t in test_help test_version test_unknown_opt test_missing_opt_value \
 	test_space_in_home \
 	test_download_selected test_skip_existing test_missing_thumb_result \
 	test_zero_byte_redownload test_stale_part_ignored test_partial_failure \
-	test_custom_dir_spaces test_rundir_cleaned test_default_dir test_make_install; do
+	test_custom_dir_spaces test_rundir_cleaned test_default_dir test_make_install \
+	test_install_script_default test_install_script_custom_dir \
+	test_install_script_prefix test_install_script_failure; do
 	run_test "$t"
 done
 

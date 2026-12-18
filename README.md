@@ -39,23 +39,34 @@ Search, preview, and download wallpapers without leaving the terminal.
 
 ### Installation
 
+One-line install (no sudo, installs to `~/.local/bin/walldown`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Zoltraak57/walldown/main/install.sh | sh
+```
+
+Install to another directory or prefix:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Zoltraak57/walldown/main/install.sh | WALLDOWN_INSTALL_DIR="$HOME/bin" sh
+curl -fsSL https://raw.githubusercontent.com/Zoltraak57/walldown/main/install.sh | PREFIX="$HOME/.local" sh
+```
+
+`install.sh` also supports `BINDIR` and `DESTDIR`, and prints a `PATH` hint if
+the install directory is not on your `PATH` yet.
+
+Or clone the repository and use `make`:
+
 ```sh
 git clone https://github.com/Zoltraak57/walldown.git
 cd walldown
-make install
+make install                    # /usr/local/bin/walldown
 ```
 
-This installs `walldown` to `/usr/local/bin/walldown`.
-
-Install for the current user:
+Install for the current user or into a package staging directory:
 
 ```sh
 make install PREFIX="$HOME/.local"
-```
-
-Install into a package staging directory:
-
-```sh
 make install PREFIX=/usr DESTDIR="$pkgdir"
 ```
 
@@ -262,23 +273,34 @@ Cari, pratinjau, dan unduh wallpaper tanpa meninggalkan terminal.
 
 ### Pemasangan
 
+Pemasangan sekali jalan (tanpa sudo, dipasang ke `~/.local/bin/walldown`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Zoltraak57/walldown/main/install.sh | sh
+```
+
+Pasang ke direktori atau prefix lain:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Zoltraak57/walldown/main/install.sh | WALLDOWN_INSTALL_DIR="$HOME/bin" sh
+curl -fsSL https://raw.githubusercontent.com/Zoltraak57/walldown/main/install.sh | PREFIX="$HOME/.local" sh
+```
+
+`install.sh` juga mendukung `BINDIR` dan `DESTDIR`, dan menampilkan petunjuk
+`PATH` jika direktori pemasangan belum ada di `PATH`.
+
+Atau clone repositori lalu gunakan `make`:
+
 ```sh
 git clone https://github.com/Zoltraak57/walldown.git
 cd walldown
-make install
+make install                    # /usr/local/bin/walldown
 ```
 
-Perintah ini memasang `walldown` ke `/usr/local/bin/walldown`.
-
-Pasang untuk pengguna saat ini:
+Pasang untuk pengguna saat ini atau ke direktori staging untuk paket:
 
 ```sh
 make install PREFIX="$HOME/.local"
-```
-
-Pasang ke direktori staging untuk paket:
-
-```sh
 make install PREFIX=/usr DESTDIR="$pkgdir"
 ```
 
