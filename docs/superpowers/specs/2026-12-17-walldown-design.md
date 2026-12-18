@@ -71,7 +71,7 @@ the app **walldown**, cleaner rewrite. The user picked the terminal picker
 - `README.md` — usage, options, config, examples, dependencies, differences
   from waldl.
 - `tests/run.sh` (plus fixtures/stubs) — offline test suite.
-- `LICENSE` — MIT (builder's call; user did not specify).
+- `LICENSE` — GNU General Public License v3.0 (user chose after initial MIT).
 
 ### Configuration and precedence
 

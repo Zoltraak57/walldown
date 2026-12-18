@@ -1,5 +1,7 @@
 #!/bin/sh
 # walldown — search and download wallpapers from wallhaven.cc
+# Copyright (C) 2026 Zola Maulana
+# License: GNU General Public License v3.0 (see LICENSE)
 set -u
 
 VERSION="0.1.0"

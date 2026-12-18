@@ -1,5 +1,7 @@
 #!/bin/sh
 # Install walldown for the current user. Safe to re-run.
+# Copyright (C) 2026 Zola Maulana
+# License: GNU General Public License v3.0 (see LICENSE)
 set -eu
 
 __url=${WALLDOWN_URL:-https://raw.githubusercontent.com/Zoltraak57/walldown/main/walldown}

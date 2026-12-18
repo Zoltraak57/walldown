@@ -7,7 +7,7 @@
 [waldl](https://github.com/pystardust/waldl), built as a single POSIX `sh`
 script.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 <https://github.com/user-attachments/assets/51a167ae-2ead-426b-b6f7-0e6315a2e67d>
 
@@ -242,7 +242,7 @@ tools with local JSON fixtures, so no network or Wallhaven key is needed.
 
 ### License
 
-This project is licensed under the [MIT License](LICENSE).
+This project is licensed under the [GNU General Public License v3.0](LICENSE).
 
 ---
 
@@ -480,4 +480,4 @@ atau API key Wallhaven.
 
 ### Lisensi
 
-Proyek ini dilisensikan di bawah [Lisensi MIT](LICENSE).
+Proyek ini dilisensikan di bawah [GNU General Public License v3.0](LICENSE).
