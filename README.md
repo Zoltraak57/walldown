@@ -9,7 +9,7 @@ script.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Demo: <https://github.com/user-attachments/assets/51a167ae-2ead-426b-b6f7-0e6315a2e67d>
+<https://github.com/user-attachments/assets/51a167ae-2ead-426b-b6f7-0e6315a2e67d>
 
 ---
 
