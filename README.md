@@ -7,7 +7,11 @@
 [waldl](https://github.com/pystardust/waldl), built as a single POSIX `sh`
 script.
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+<p align="center">
+<a href="https://github.com/Zoltraak57"><img src="https://img.shields.io/badge/Maintainer-Zoltraak57-blue.svg" alt="Maintainer"></a>
+<a href="https://github.com/Zoltraak57/walldown"><img src="https://img.shields.io/badge/Code-POSIX%20sh-blue.svg" alt="Code"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License GPLv3"></a>
+</p>
 
 <https://github.com/user-attachments/assets/51a167ae-2ead-426b-b6f7-0e6315a2e67d>
 
